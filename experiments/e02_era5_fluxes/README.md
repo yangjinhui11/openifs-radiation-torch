@@ -1,36 +1,19 @@
-# Experiment 2: ERA5-Driven Fluxes (Paper §4)
+# ERA5 input and clear-sky fluxes (paper, Sections 3 and 4)
 
-ERA5 reanalysis-driven shortwave fluxes and heating rates, demonstrating
-physical consistency across four climate regimes (Arctic, mid-latitude,
-equator, Antarctic) and on the global 0.5° grid.
+| File | Content | Result |
+| --- | --- | --- |
+| `prepare_era5.sh` | builds the ERA5 input file from GRIB with CDO (0.25° latitude by 1° longitude, 137 levels); see `data/README.md` | `era5_20240101_00_r360x720.nc` |
+| `gen_fig1_profiles.py` | state, clear-sky shortwave and longwave fluxes and heating rates of the four columns at 180°E (60°N, 45°N, equator, 60°S) | `multi_region_fluxes_v2.json` |
+| `gen_fig2_verification.py` | six-band shortwave flux profiles of the four columns against the Fortran band solvers | `fig2_sw_profiles_v2.json` |
+| `gen_global_sw.py` | clear-sky shortwave fluxes on all 259,200 columns of the grid | `global_sw_maps.npz`, `global_sw_maps_summary.json` |
 
-## Files
+The scripts take the path of the ERA5 file as their first argument (default
+`ERA5_NC_DEFAULT` in `experiments/era5_common.py`) and write to `$RAD_OUT`.
+They use the shared runners in `experiments/rad_runners.py`, which hold the
+configuration of the paper (one albedo of 0.15, aerosol optical depth 1e-5,
+CO2 348 ppmv, exact clear sky by default). The figures are drawn by
+`experiments/plot_all_v2.py`.
 
-- `gen_data.py` — preprocessing: ERA5 GRIB → npz (see data/README.md)
-- `vertical_profiles_multi.json` — 4-column vertical profiles (T, q, fluxes, heating)
-- `generate_fig1_multi.py` — Figure 1: 4-regime flux profiles (7 panels)
-- `generate_global_map.py` — Figure (global SW map, 4 panels)
-- `plot_figure.py` — Figure 2: vertical per-kernel comparison
-
-## Running
-
-```bash
-# Generate ERA5 npz from GRIB (requires ECMWF MIR or eccodes)
-python gen_data.py
-
-# Reproduce Figure 1
-python generate_fig1_multi.py
-
-# Reproduce Figure 2 (per-kernel vertical comparison)
-python plot_figure.py
-```
-
-## Inputs
-
-- `/tmp/global_sw.npz` (or `data/global_sw.npz`) — global ERA5 grid
-- `/tmp/era5_real.npz` — 256-column subset
-
-## Paper output
-
-Figure 1 (4-regime fluxes), Figure 2 (per-kernel comparison),
-global SW map, and Table 3 (global 16-column verification).
+The files `gen_data.py`, `generate_fig1_multi*.py`, `generate_global_map.py`,
+`plot_figure*.py` and the `*.json` files without `_v2` belong to the first
+submission and are superseded.

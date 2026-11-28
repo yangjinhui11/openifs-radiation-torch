@@ -63,11 +63,28 @@ def _g(tbl, idx0, offset, nmax=None):
     return tbl[(idx0 + offset).clamp(0, nmax - 1)]
 
 def _a4(absa, i0, i1, f00, f10, f01, f11):
+    # i0 and i1 are 1-based rows; each is used with its successor, so the
+    # valid range is [1, nmax-1].  The upper bound used to be nmax-2, which
+    # replaced the last row of the table by the one before it whenever the
+    # second reference pressure is the last one (JP = 58: the topmost layer
+    # of the ERA5 grid; JP = 12 with JT1 > 2: the top of the lower atmosphere).
     nmax = absa.shape[0]
-    i0 = i0.clamp(1, nmax - 2).long()  # safe for i0 and i0+1
-    i1 = i1.clamp(1, nmax - 2).long()
+    i0 = i0.clamp(1, nmax - 1).long()
+    i1 = i1.clamp(1, nmax - 1).long()
     return (f00.unsqueeze(-1)*absa[i0-1] + f10.unsqueeze(-1)*absa[i0]
             + f01.unsqueeze(-1)*absa[i1-1] + f11.unsqueeze(-1)*absa[i1])
+
+def _lit4(x):
+    """Value that a real literal without kind suffix has in the compiled OpenIFS code.
+
+    rrtm_taumol4.F90 (seven factors of the upper-atmosphere correction of band 4)
+    and rrtm_taumol13.F90 (the CO2 reference of band 13, one of its two
+    occurrences) write real constants without ``_JPRB``.  OpenIFS compiles
+    these files without the promotion of default reals to 8 bytes, so the
+    model uses the nearest 4-byte real, widened to 8 bytes in the expression;
+    the port reproduces that value.
+    """
+    return float(np.float32(x))
 
 def _bsw(sp, fs, f00, f10, f01, f11):
     lo=sp<0.125; hi=sp>0.875; md=~lo&~hi
@@ -323,8 +340,11 @@ def rrtm_taumol4(tauaer, fac00, fac01, fac10, fac11,
         +sc1.unsqueeze(-1)*(f001.unsqueeze(-1)*_g(ab,i1,0,nsa)+f011.unsqueeze(-1)*_g(ab,i1,1,nsa)
                     +f101.unsqueeze(-1)*_g(ab,i1,nspb,nsa)+f111.unsqueeze(-1)*_g(ab,i1,nspb+1,nsa))
         +tauaer[...,3:4])
-    Tu[...,7]*=0.92; Tu[...,8]*=0.88; Tu[...,9]*=1.07
-    Tu[...,10]*=1.1; Tu[...,11]*=0.99; Tu[...,12]*=0.88; Tu[...,13]*=0.943
+    # Empirical modification of the stratospheric cooling rate of CO2 (rrtm_taumol4.F90).
+    # The factors carry no kind suffix in the Fortran and are 4-byte reals in the
+    # compiled model; see _lit4.
+    Tu[...,7]*=_lit4(0.92); Tu[...,8]*=_lit4(0.88); Tu[...,9]*=_lit4(1.07)
+    Tu[...,10]*=_lit4(1.1); Tu[...,11]*=_lit4(0.99); Tu[...,12]*=_lit4(0.88); Tu[...,13]*=_lit4(0.943)
     T=torch.where((~lo).unsqueeze(-1),Tu,T)
     
     # Planck fraction for upper: reference O3/CO2 ratio = CHI_MLS(3,13)/CHI_MLS(2,13)
@@ -367,6 +387,20 @@ def rrtm_taumol5(wx, tauaer, fac00, fac01, fac10, fac11,
            selffac,selffrac,indself,forfac,forfrac,indfor,
            sr,fr,aa,tauaer[...,4:5])  # separate_sc always True
     Tl=Tl+wx[...,0:1]*ccl4.view(1,1,ng)
+    # Minor ozone: KA_MO3(JMO3, INDM, IG) interpolated in the species ratio
+    # (CHI_MLS(1,7)/CHI_MLS(2,7) reference atmosphere) and in the minor-gas scale.
+    km=_load_band(5,"ka_mo3",(9,19,ng)).to(dv)
+    refrat_m=chi[1, 7] / chi[2, 7]
+    scm=colh2o+refrat_m*colco2
+    spm=(colh2o/scm.clamp(min=1e-30)).clamp(max=float(oneminus))
+    smm=8.0*spm
+    jmo3=(1+_trunc_int(smm)).clamp(1,9).long(); fmo3=smm-(jmo3-1).to(dt)
+    im=(indminor.clamp(1,19).long()-1).reshape(n*nl)
+    jm0=(jmo3-1).clamp(0,8).reshape(n*nl); jm1=jmo3.clamp(0,8).reshape(n*nl)
+    im1=(im+1).clamp(0,18)
+    z1=(km[jm0,im,:]+fmo3.reshape(n*nl,1)*(km[jm1,im,:]-km[jm0,im,:])).reshape(n,nl,ng)
+    z2=(km[jm0,im1,:]+fmo3.reshape(n*nl,1)*(km[jm1,im1,:]-km[jm0,im1,:])).reshape(n,nl,ng)
+    Tl=Tl+colo3.unsqueeze(-1)*(z1+minorfrac.unsqueeze(-1)*(z2-z1))
     T=torch.where(lo.unsqueeze(-1),Tl,T)
 
     # Planck fraction lower: FRACREFA(IG, JPL) — was MISSING (stayed zero!)
@@ -505,8 +539,8 @@ def rrtm_taumol7(tauaer, fac00, fac01, fac10, fac11,
     zabsco2_u = _lin(kb, indminor, minorfrac)  # KB_MCO2: simple 1D interpolation in T
     Tu = colo3.unsqueeze(-1)*a4u + adjcolco2_up.unsqueeze(-1)*zabsco2_u + tauaer[...,6:7]
     
-    # Empirical scaling (Fortran lines 340-345)
-    emps = torch.ones(ng, device=dv)
+    # Empirical scaling (Fortran lines 340-345); the factors carry _JPRB there
+    emps = torch.ones(ng, device=dv, dtype=dt)
     emps[5]=0.92; emps[6]=0.88; emps[7]=1.07; emps[8]=1.1; emps[9]=0.99; emps[10]=0.855
     Tu = Tu * emps.view(1, 1, ng)
     
@@ -729,12 +763,14 @@ def rrtm_taumol13(tauaer, fac00, fac01, fac10, fac11,
                 selffac,selffrac,indself,forfac,forfrac,indfor,
                 sr,fr,aa,torch.zeros_like(tauaer[...,12:13]))
     
-    # CO2 adjustment (B13-specific: uses fixed reference 3.55e-4, not CHI_MLS)
+    # CO2 adjustment (band 13 uses the fixed CO2 reference 3.55e-4, not CHI_MLS).  The literal
+    # has a kind suffix in the ratio and none in the adjusted column; see _lit4.
     chi_co2 = colco2 / coldry.clamp(min=1e-30)
+    _r4 = _lit4(3.55e-4)
     zratco2 = 1.0e20 * chi_co2 / 3.55e-4
     adjfac_co2 = torch.where(zratco2 > 3.0, 2.0 + (zratco2 - 2.0)**0.68, torch.ones_like(zratco2))
     adjcolco2 = torch.where(zratco2 > 3.0,
-        adjfac_co2 * 3.55e-4 * coldry * 1.0e-20, colco2)
+        adjfac_co2 * _r4 * coldry * 1.0e-20, colco2)
     
     # Common indexing for minor gas tables
     im_flat = (indminor.clamp(1, 19).long() - 1).reshape(n*nl)

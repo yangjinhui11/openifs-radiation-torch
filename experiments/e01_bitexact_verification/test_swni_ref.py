@@ -5,6 +5,7 @@ Validates the near-IR solver ``SWNI`` (swni.F90, NSW=6 bands 4-6) against
 (PAKI) with a JABS=1,2 double loop — fundamentally different from sw1s.
 """
 from __future__ import annotations
+import os
 import sys
 from pathlib import Path
 
@@ -13,14 +14,16 @@ import pytest
 import torch
 
 _HERE = Path(__file__).resolve().parent
-_PKG_ROOT = _HERE.parent
-if str(_PKG_ROOT) not in sys.path:
-    sys.path.insert(0, str(_PKG_ROOT))
+# the directory that holds openifs_radiation and offline_ref: $RAD_ROOT, the parent of this file
+# (package layout) or radiation_solver/ of the repository
+_PKG_ROOT = next(p for p in (os.environ.get("RAD_ROOT"), _HERE.parent, _HERE.parent.parent / "radiation_solver")
+                 if p and (Path(p) / "openifs_radiation").is_dir())
+sys.path[:0] = [str(_PKG_ROOT / "offline_ref"), str(_PKG_ROOT)]
 
 _SKIP = None
 try:
     from offline_ref.sw_ref import SwRef
-    if not (_HERE.parent / "offline_ref" / "libsw_ref.so").exists():
+    if not (_PKG_ROOT / "offline_ref" / "libsw_ref.so").exists():
         _SKIP = "libsw_ref.so not built (run offline_ref/build_ref.sh)"
 except Exception as e:  # noqa: BLE001
     _SKIP = f"offline SW ref unavailable: {e}"
@@ -51,17 +54,19 @@ def _build_inputs(nlon=3, nlev=12, seed=23):
     # paki (nlon,2,6): nonzero for bands 4-6
     paki = torch.zeros(nlon, 2, 6, dtype=dt)
     paki[:, :, 3:] = torch.from_numpy(rng.uniform(0.001, 0.1, (nlon, 2, 3)).astype(np.float64))
-    # pclear/pcld from pcldsw (NOVLP=1)
+    # pclear/pcld from the cloud fractions with the overlap logic of swu
+    # (NOVLP=1), from the top of the column downwards; every array stays
+    # top-down, so the cloud fraction and the optical properties of a layer
+    # refer to the same layer.
     _REPSEC = 1.0e-12
     zclear = torch.ones(nlon, dtype=dt); zcloud = torch.zeros(nlon, dtype=dt)
-    zc1j = torch.zeros(nlon, nlev + 1, dtype=dt)
-    for jk in range(1, nlev + 1):
-        jkl = nlev + 1 - jk; pc = pcldsw[:, jkl - 1]
+    for jk in range(nlev):
+        pc = pcldsw[:, jk]
         zic = 1.0 / (1.0 - torch.clamp(zcloud, max=1.0 - _REPSEC))
         zclear = zclear * (1.0 - torch.maximum(pc, zcloud)) * zic
-        zc1j[:, jkl - 1] = 1.0 - zclear; zcloud = pc
-    pclear = 1.0 - zc1j[:, 0]
-    zicloud = 1.0 / (1.0 - pclear).clamp(min=1e-300)
+        zcloud = pc
+    pclear = zclear
+    zicloud = torch.where(pclear < 1.0 - _REPSEC, 1.0 / (1.0 - pclear.clamp(max=1.0 - _REPSEC)), torch.zeros_like(pclear))
     pcld = (pcldsw * zicloud.unsqueeze(1)).clamp(0.0, 1.0)
     return dict(nlon=nlon, nlev=nlev, paer=paer, palbd=palbd, palbp=palbp,
                 pcg=pcg, pomega=pomega, ptau=ptau, pcld=pcld, pclear=pclear,
@@ -75,52 +80,50 @@ def sw_ref():
     return r
 
 
-# Acceptance: after fixing the swtt1 negative-ZR2 clamp bug, swni matches
-# Fortran to ~1e-3 (band 6) up to ~0.16 (band 4, dominated by the boundary
-# layer where Fortran itself produces NaN on synthetic inputs). The residual
-# is in the same regime as sw1s — driven by the pclear/pcld overlap
-# computation that cannot be validated against rad_ref_swu (which zeros
-# PCLDSW). A real RADLSW dump is needed to close the last gap.
-_TOL = 0.2
+# The fluxes of the two implementations differ by a few units in the last
+# place on these inputs.  The albedos for diffuse and for parallel radiation
+# are drawn independently, so the test also checks that the port uses each of
+# them where swni.F90 does.
+_TOL = 1e-12
 
 
 @pytest.mark.skipif(_SKIP is not None, reason=_SKIP or "")
 @pytest.mark.parametrize("knu", [4, 5, 6])
 def test_swni_bitexact(sw_ref, knu):
-    """swni fluxes (PFDOWN/PFUP/PCDOWN/PCUP) must match Fortran closely."""
+    """swni fluxes (PFDOWN/PFUP/PCDOWN/PCUP) must match Fortran to round-off."""
     from openifs_radiation.classic_sw.swni import swni as torch_swni
     tdir = _PKG_ROOT / "openifs_radiation" / "rrtm_lw" / "tables"
     rray = torch.from_numpy(np.load(str(tdir / "sw_rray.npy"))).to(torch.float64)
     rsun = torch.from_numpy(np.load(str(tdir / "sw_rsun.npy"))).to(torch.float64)
     prof = _build_inputs(nlon=3, nlev=12)
     out_t = torch_swni(
-        knu, prof["paer"], prof["paki"], prof["palbp"], prof["pcg"],
+        knu, prof["paer"], prof["paki"], prof["palbd"], prof["palbp"], prof["pcg"],
         prof["pcld"], prof["pclear"], prof["pdsig"], prof["pomega"],
         prof["poz"], prof["prmu"], prof["psec"], prof["ptau"], prof["pud"],
         prof["pwv"], prof["pqs"], rray, rsun)
-    # Fortran: flip bottom-up fields.
+    # Fortran: POZ, PUD, PDSIG, PCLD and the cloud optical properties arrive
+    # bottom-up; PAER, PWV and PQS arrive top-down. The torch arrays are all
+    # top-down.
     paer_f = prof["paer"].numpy(); paki_f = prof["paki"].numpy()
+    pcg_f = np.asfortranarray(prof["pcg"].numpy()[:, :, ::-1])
+    pomega_f = np.asfortranarray(prof["pomega"].numpy()[:, :, ::-1])
+    ptau_f = np.asfortranarray(prof["ptau"].numpy()[:, :, ::-1])
     pcld_f = np.asfortranarray(prof["pcld"].numpy()[:, ::-1])
     pdsig_f = np.asfortranarray(prof["pdsig"].numpy()[:, ::-1])
     poz_f = np.asfortranarray(prof["poz"].numpy()[:, ::-1])
     pud_f = np.asfortranarray(prof["pud"].numpy()[:, :, ::-1])
-    pwv_f = np.asfortranarray(prof["pwv"].numpy()[:, ::-1])
-    pqs_f = np.asfortranarray(prof["pqs"].numpy()[:, ::-1])
+    pwv_f = np.ascontiguousarray(prof["pwv"].numpy())
+    pqs_f = np.ascontiguousarray(prof["pqs"].numpy())
     out_f = sw_ref.swni(knu, 1, paer_f, paki_f, prof["palbd"].numpy(),
-                        prof["palbp"].numpy(), prof["pcg"].numpy(), pcld_f,
-                        prof["pclear"].numpy(), pdsig_f, prof["pomega"].numpy(),
+                        prof["palbp"].numpy(), pcg_f, pcld_f,
+                        prof["pclear"].numpy(), pdsig_f, pomega_f,
                         poz_f, prof["prmu"].numpy(), prof["psec"].numpy(),
-                        prof["ptau"].numpy(), pud_f, pwv_f, pqs_f)
+                        ptau_f, pud_f, pwv_f, pqs_f)
     worst = 0.0
     for key in ("pfdown", "pfup", "pcdown", "pcup"):
-        t = out_t[key].numpy(); f = out_f[key]
-        # Fortran produces NaN at the TOA boundary (KLEV+1) for the cloudy
-        # fluxes on synthetic inputs (an intrinsic instability of the
-        # inverse-Laplace grey-gas inversion at the boundary). Mask NaNs
-        # before comparing — only compare layers where Fortran is finite.
-        finite_mask = np.isfinite(f)
-        d = np.abs(t[finite_mask] - f[finite_mask])
-        md = float(d.max()) if d.size else 0.0
+        t = out_t[key].numpy(); f = np.asarray(out_f[key])
+        assert np.isfinite(f).all(), f"band{knu} {key}: Fortran produced non-finite fluxes"
+        md = float(np.abs(t - f).max())
         worst = max(worst, md)
         if md > _TOL:
             print(f"  band{knu} {key}: max|Δ|={md:.3e}  FAIL")

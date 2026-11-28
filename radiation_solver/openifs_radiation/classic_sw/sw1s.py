@@ -25,33 +25,38 @@ from .swr import swr as _swr
 from .swtt import swtt1 as _swtt1, swuvo3 as _swuvo3
 
 
-def sw1s(knu: int, paer_td: torch.Tensor, palbp: torch.Tensor,
-         pdsig_td: torch.Tensor, psec: torch.Tensor, prmu: torch.Tensor,
-         pud: torch.Tensor, poz_td: torch.Tensor, pcg: torch.Tensor,
-         pomega: torch.Tensor, ptau: torch.Tensor, pcld_bu: torch.Tensor,
-         pclear: torch.Tensor, prayl: torch.Tensor, rray: torch.Tensor,
-         rsun: torch.Tensor) -> dict:
+def sw1s(knu: int, paer_td: torch.Tensor, palbd: torch.Tensor,
+         palbp: torch.Tensor, pdsig_td: torch.Tensor, psec: torch.Tensor,
+         prmu: torch.Tensor, pud: torch.Tensor, poz_td: torch.Tensor,
+         pcg: torch.Tensor, pomega: torch.Tensor, ptau: torch.Tensor,
+         pcld_td: torch.Tensor, pclear: torch.Tensor, prayl: torch.Tensor,
+         rray: torch.Tensor, rsun: torch.Tensor) -> dict:
     """SW1S solver for one spectral band — port of sw1s.F90 (NSW=6 path).
 
     Args:
         knu:    spectral interval (1..3).
         paer_td:(nlon, 6, klev) Tegen aerosol, top-down.
-        palbp:  (nlon, nsw) surface albedo.
+        palbd:  (nlon, nsw) surface albedo for diffuse radiation.  SW1S uses it
+                in the cloudy adding (SWR) and for the cloudy part of the
+                surface upward flux.
+        palbp:  (nlon, nsw) surface albedo for parallel (direct) radiation; it
+                is used in the clear-sky adding (SWCLR) and for the clear part
+                of the surface upward flux.
         pdsig_td:(nlon, klev) sigma thickness, top-down.
         psec:   (nlon,) secant = 1/mu0.
         prmu:   (nlon,) cos(sza).
         pud:    (nlon, 5, klev+1) per-layer column amounts from swu (top-down,
                 index 0 = TOA boundary = 0).
         poz_td: (nlon, klev) O3 column amount (cm-atm), top-down.
-        pcg/pomega/ptau: (nlon, nsw, klev) cloud optical props.
-        pcld_bu:(nlon, klev) effective cloud fraction (bottom-up, from swu).
+        pcg/pomega/ptau: (nlon, nsw, klev) cloud optical props, top-down.
+        pcld_td:(nlon, klev) effective cloud fraction (from swu), top-down.
         pclear: (nlon,) clear-sky column fraction (from swu).
         prayl:  (nlon,) Rayleigh coefficient (precomputed by caller).
         rray:   (6, 6) Rayleigh polynomial table.
         rsun:   (6,) solar weighting per band.
 
     Returns dict: pfd, pfu (nlon, klev+1) total fluxes; pcd, pcu clear-sky
-    fluxes; psudu1, pdiffs, pdirfs (diagnostics).
+    fluxes; psudu1 (nlon,), all bottom-up as in the Fortran (index 0 = surface).
     """
     nlon = psec.shape[0]
     nlev1 = pud.shape[2]
@@ -70,11 +75,16 @@ def sw1s(knu: int, paer_td: torch.Tensor, palbp: torch.Tensor,
 
     # ---- 1. swclr (clear-sky adding) + swr (cloudy adding) ----
     # swclr takes top-down inputs (pdsig_td, paer_td) and flips internally.
-    # swr takes bottom-up pcld (it does not flip); flip our top-down pcld.
+    # swr works in the bottom-up order of Fortran SWR, where RADLSW supplies
+    # the cloud fraction AND the cloud optical properties. pcld, pcg, pomega
+    # and ptau arrive here top-down, so all four are flipped for swr; passing
+    # the optical properties unflipped would mirror them against the cloud
+    # fraction.  SWCLR takes the albedo for parallel radiation, SWR the albedo
+    # for diffuse radiation (as in sw1s.F90).
     clr = _swclr(knu, 1, paer_td, palbp, pdsig_td, zrayl, psec, rray, prmu)
-    pcld_for_swr = pcld_bu.flip(dims=[1]) if pcld_bu is not None else None
-    cld = _swr(knu, palbp, pcg, pcld_for_swr, pomega, psec, ptau,
-               clr["pcgaz"], clr["ppizaz"], clr["ptauz"])
+    pcld_for_swr = pcld_td.flip(dims=[1]) if pcld_td is not None else None
+    cld = _swr(knu, palbd, pcg.flip(dims=[2]), pcld_for_swr, pomega.flip(dims=[2]),
+               psec, ptau.flip(dims=[2]), clr["pcgaz"], clr["ppizaz"], clr["ptauz"])
 
     # ZRJ0/ZRK0/ZRMU0 (clear), ZRJ/ZRK/ZRMUE (cloudy) from the adding matrices.
     zrj0 = clr["prj"]    # (nlon,6,klev+1)
@@ -93,7 +103,8 @@ def sw1s(knu: int, paer_td: torch.Tensor, palbp: torch.Tensor,
     d_tab = _swtt_tables["d"].to(dev)
     rxpo3 = _swtt_tables["rxpo3"].to(dev)
     nexpo3_val = int(_swtt_tables["nexpo3"][knu - 1].item())
-    palbp_k = palbp[:, ib]
+    palbp_k = palbp[:, ib]                        # albedo for parallel radiation
+    palbd_k = palbd[:, ib]                        # albedo for diffuse radiation
     # Flux assembly (autograd-compatible: no in-place ops on tensors that
     # participate in the graph; results are collected in Python lists and
     # stacked at the end).
@@ -142,8 +153,10 @@ def sw1s(knu: int, paer_td: torch.Tensor, palbp: torch.Tensor,
     psudu1 = ((1.0 - pclear) * (zr[:, 0] * zr[:, 1] * zt[:, 0] * cld["ptrcld"])
               + pclear * (zr[:, 2] * zr[:, 3] * zt[:, 1] * clr["ptrclr"])) * rsun_k
 
-    # Surface upward flux (level 0) from the last downward-pass values.
-    pfu_0 = ((1.0 - pclear) * zrtmp * palbp_k
+    # Surface upward flux (level 0) from the last downward-pass values: the
+    # cloudy part is reflected with the albedo for diffuse radiation and the
+    # clear part with the albedo for parallel radiation (sw1s.F90).
+    pfu_0 = ((1.0 - pclear) * zrtmp * palbd_k
              + pclear * zclrtmp * palbp_k) * rsun_k
     pcu_0 = zclrtmp * palbp_k * rsun_k
 

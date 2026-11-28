@@ -98,8 +98,8 @@ def rrtm_setcoef_140gp(
     # ------------------------------------------------------------------
     # Common water-vapor and pressure-scaling factors.
     # ------------------------------------------------------------------
-    water = wkl[..., 0] / coldry
-    scalefac = pavel * (296.0 / 1013.0) / tavel
+    water = wkl[..., 0] / coldry.clamp(min=1e-30)
+    scalefac = pavel * (296.0 / 1013.0) / tavel.clamp(min=1e-30)
     lower_mask = plog > 4.56
 
     # ------------------------------------------------------------------
@@ -126,7 +126,7 @@ def rrtm_setcoef_140gp(
     # Continuum and minor-gas factors (branch-specific formulas).
     # ------------------------------------------------------------------
     # Foreign continuum: defined in both branches with different indices.
-    forfac = scalefac / (1.0 + water)
+    forfac = scalefac / (1.0 + water).clamp(min=1e-30)
     factor_for_lower = (332.0 - tavel) / 36.0
     indfor_lower = torch.clamp(_trunc_int(factor_for_lower), 1, 2)
     forfrac_lower = factor_for_lower - indfor_lower.to(torch.float64)

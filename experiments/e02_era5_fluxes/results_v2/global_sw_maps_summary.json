@@ -1,0 +1,21 @@
+{
+ "ncol": 259200,
+ "nlev": 137,
+ "grid": "0.25 deg latitude x 1 deg longitude",
+ "date": "2024-01-01 00 UTC",
+ "co2_vmr": 0.000348,
+ "surface_albedo": 0.15,
+ "aerosol_od": 1e-05,
+ "max_surface_down_wm2": 1096.2259554463715,
+ "max_surface_down_lat_lon": [
+  -30.375,
+  189.0
+ ],
+ "toa_insolation_max_wm2": 1360.9956411607184,
+ "daylit_fraction_of_columns": 0.49519675925925927,
+ "daylit_mean_albedo_unweighted": 0.18876327936099796,
+ "daylit_mean_albedo_insolation_weighted": 0.16942651354320998,
+ "daylit_mean_albedo_area_insolation_weighted": 0.16295121006993724,
+ "mean_ozone_column_dobson": 303.81154448655496,
+ "runtime_s": 75.00856256484985
+}

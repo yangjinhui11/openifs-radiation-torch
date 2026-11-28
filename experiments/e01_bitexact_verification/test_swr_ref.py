@@ -9,6 +9,7 @@ sw1s/swni combine with the gas-transmission terms.
 Production config: NOVLP=1, ECMWF branch, NSW=6.
 """
 from __future__ import annotations
+import os
 import sys
 from pathlib import Path
 
@@ -17,14 +18,16 @@ import pytest
 import torch
 
 _HERE = Path(__file__).resolve().parent
-_PKG_ROOT = _HERE.parent
-if str(_PKG_ROOT) not in sys.path:
-    sys.path.insert(0, str(_PKG_ROOT))
+# the directory that holds openifs_radiation and offline_ref: $RAD_ROOT, the parent of this file
+# (package layout) or radiation_solver/ of the repository
+_PKG_ROOT = next(p for p in (os.environ.get("RAD_ROOT"), _HERE.parent, _HERE.parent.parent / "radiation_solver")
+                 if p and (Path(p) / "openifs_radiation").is_dir())
+sys.path[:0] = [str(_PKG_ROOT / "offline_ref"), str(_PKG_ROOT)]
 
 _SKIP = None
 try:
     from offline_ref.sw_ref import SwRef
-    if not (_HERE.parent / "offline_ref" / "libsw_ref.so").exists():
+    if not (_PKG_ROOT / "offline_ref" / "libsw_ref.so").exists():
         _SKIP = "libsw_ref.so not built (run offline_ref/build_ref.sh)"
 except Exception as e:  # noqa: BLE001
     _SKIP = f"offline SW ref unavailable: {e}"
@@ -38,7 +41,7 @@ def _build_inputs(nlon=3, nlev=12, seed=9):
     """
     rng = np.random.default_rng(seed)
     dt = torch.float64
-    palbp = torch.from_numpy(rng.uniform(0.05, 0.4, (nlon, 6)).astype(np.float64))
+    palbd = torch.from_numpy(rng.uniform(0.05, 0.4, (nlon, 6)).astype(np.float64))
     # Cloud optical props per band (small positive values).
     pcg    = torch.from_numpy(rng.uniform(0.5, 0.9, (nlon, 6, nlev)).astype(np.float64))
     pomega = torch.from_numpy(rng.uniform(0.9, 0.99999, (nlon, 6, nlev)).astype(np.float64))
@@ -51,7 +54,7 @@ def _build_inputs(nlon=3, nlev=12, seed=9):
     ptauz  = torch.from_numpy(rng.uniform(0.01, 1.0, (nlon, nlev)).astype(np.float64))
     mu0 = torch.from_numpy(rng.uniform(0.2, 0.95, (nlon,)).astype(np.float64))
     psec = 1.0 / mu0
-    return dict(nlon=nlon, nlev=nlev, palbp=palbp, pcg=pcg, pomega=pomega,
+    return dict(nlon=nlon, nlev=nlev, palbd=palbd, pcg=pcg, pomega=pomega,
                 ptau=ptau, pcld=pcld, pcgaz=pcgaz, ppizaz=ppizaz, ptauz=ptauz,
                 psec=psec)
 
@@ -63,7 +66,7 @@ def sw_ref():
     return r
 
 
-_TOL = 1e-10   # swr has exp() with 200-clamp + swde; allow a few ULPs.
+_TOL = 1e-12   # a few units in the last place on these inputs
 
 
 @pytest.mark.skipif(_SKIP is not None, reason=_SKIP or "")
@@ -74,14 +77,15 @@ def test_swr_outputs(sw_ref, knu):
     from openifs_radiation.classic_sw.swr import swr as torch_swr
 
     prof = _build_inputs(nlon=3, nlev=12)
-    # torch swr: cloud fields indexed by Fortran IKL/JKM1 internally; we pass
-    # the bottom-up arrays directly (pcld/pcgaz/ppizaz/ptauz are bottom-up).
-    out_t = torch_swr(knu, prof["palbp"], prof["pcg"], prof["pcld"],
+    # torch swr takes the cloud fields bottom-up, like Fortran SWR, and the
+    # albedo for diffuse radiation (PALBD in swr.F90).
+    out_t = torch_swr(knu, prof["palbd"], prof["pcg"], prof["pcld"],
                       prof["pomega"], prof["psec"], prof["ptau"],
                       prof["pcgaz"], prof["ppizaz"], prof["ptauz"])
 
-    # Fortran: pass bottom-up arrays as-is (Fortran indexes them itself).
-    out_f = sw_ref.swr(knu, prof["palbp"].numpy(), prof["pcg"].numpy(),
+    # Fortran: pass bottom-up arrays as-is (Fortran indexes them itself); the
+    # second argument of the wrapper is the albedo SWR uses, PALBD.
+    out_f = sw_ref.swr(knu, prof["palbd"].numpy(), prof["pcg"].numpy(),
                        prof["pcld"].numpy(), prof["pomega"].numpy(),
                        prof["psec"].numpy(), prof["ptau"].numpy(),
                        prof["pcgaz"].numpy(), prof["ppizaz"].numpy(),

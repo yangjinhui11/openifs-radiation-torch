@@ -355,7 +355,9 @@ def rrtm_rtrn1a_140gp(
     ngb = _tables["ngb"]
     bpade = float(_tables["bpade"].item())
 
-    band_of_g = ngb[1:].long()                      # (140,), 1-based band per gpt
+    # The table holds the 1-based band of g-points 1..140 followed by one
+    # padding zero (Fortran counts band 1 as ten g-points: NGB(1:10) = 1).
+    band_of_g = ngb[:140].long()                     # (140,), 1-based band per gpt
     wtn = 0.5
 
     # ---- Planck per band per level -------------------------------------------
@@ -579,21 +581,20 @@ def rrtm_rtrn1a_140gp(
         tuf_list.append(radlu.sum(dim=1) * wtn)
         tufc_list.append(radclru.sum(dim=1) * wtn)
 
-    # Upward lists are built surface-first (bottom-up); flip to TOA-first.
+    # Upward list: element k is the flux at the bottom-up interface k (element
+    # 0 is the surface), i.e. Fortran's TOTUFLUX(k) order; flip to TOA-first.
     stack_flip = lambda lst: torch.flip(torch.stack(lst, dim=1), dims=[1])
-    # Downward lists are built TOA-first (down loop runs jk=nlev-1 -> 0);
-    # the appended trailing zero is the surface half-level boundary, so the
-    # list is already in TOA-first order and must NOT be flipped.
-    stack_plain = lambda lst: torch.stack(lst, dim=1)
-    totdflux = stack_plain(tdf_list)
-    totdfluc = stack_plain(tdfc_list)
-    # The Fortran RTRN1A leaves the surface half-level (index nlev) of the
-    # downward flux at zero (the down loop fills only 0..nlev-1).  For the
-    # heating-rate divergence to be physically correct at the surface layer,
-    # mirror the near-surface value (index nlev-1) into the surface half-level,
-    # consistent with the upward flux which IS defined at the surface.
-    totdflux[:, -1] = totdflux[:, -2]
-    totdfluc[:, -1] = totdfluc[:, -2]
+    # Downward list: the down loop runs from the top layer (jk = nlev-1) to the
+    # surface layer, and element k is the flux at the bottom of layer
+    # (nlev-1-k), i.e. at the bottom-up interface (nlev-1-k) = Fortran's
+    # TOTDFLUX(nlev-1-k); the appended zero is the top boundary, which Fortran
+    # leaves at TOTDFLUX(KLEV) = 0.  In TOA-first order the profile is
+    # therefore [0, element 0, ..., element nlev-1]: the TOA entry first, then
+    # the fluxes at the interfaces below the top layer down to the surface.
+    _zero = torch.zeros(nlon, 1, dtype=dt, device=dev)
+    stack_down = lambda lst: torch.cat([_zero, torch.stack(lst[:-1], dim=1)], dim=1)
+    totdflux = stack_down(tdf_list)
+    totdfluc = stack_down(tdfc_list)
     # ---- Output: TOA-first (index 0 = TOA, index nlev = surface) ----
     return {
         "totufluc": stack_flip(tufc_list),

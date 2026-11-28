@@ -1,44 +1,39 @@
-# Experiment 1: Bit-Exact Verification (Paper §3)
+# Verification against the Fortran code (paper, Section 3)
 
-Per-kernel numerical verification of the PyTorch port against a Fortran
-reference library compiled from the unmodified OpenIFS 48r1 source.
+Comparisons of the PyTorch reformulation with the unmodified OpenIFS 48r1
+routines, which are called through shared libraries (`libsw_ref.so` for the
+shortwave, `librad_ref.so` for the longwave). The wrappers and the build
+script are in `radiation_solver/offline_ref/`; the compiled libraries and the
+OpenIFS sources are not distributed (ECMWF OpenIFS licence).
 
-## Important: Fortran reference dependency
+## Scripts
 
-These tests compare PyTorch outputs against `libsw_ref.so`, a shared library
-compiled from the verbatim OpenIFS Fortran source (phys_radi/*.F90) with
-BIND(C) wrappers. **The compiled library is NOT included in this repository**
-because it requires the OpenIFS source (ECMWF OpenIFS license).
+| File | Content | Result |
+| --- | --- | --- |
+| `validate_sw_bands_era5.py` | shortwave routines and band solvers on four ERA5 columns in six configurations (clear, aerosol, two albedos, ERA5 clouds, clouds with two albedos, overcast) | `sw_validation_era5.json` |
+| `validate_sw_global.py` | the six shortwave band solvers on the 2,700-column ERA5 subsample | `sw_validation_global.json` |
+| `validate_lw_era5.py` | longwave routines stage by stage on two columns, RTRN1A with identical inputs, and the whole chain on eight columns and on the 2,700-column subsample | `lw_validation_era5.json` |
+| `rebuild_sw_ref.sh` | builds the shortwave reference library in the model's default configuration (`LRAYL = .TRUE.`, security constants set) | |
+| `scan_bare_literals.py` | lists real literals without kind suffix in the Fortran sources (they are 4-byte reals in the OpenIFS build) | |
+| `test_*.py` | kernel tests on random inputs; tolerances at round-off | |
 
-To build it:
-1. Obtain the OpenIFS 48r1 source under the ECMWF OpenIFS license.
-2. Compile the radiation kernels (swu.F90, swclr.F90, swr.F90, swni.F90,
-   swde.F90, swtt.F90, swuvo3.F90, sw1s.F90) with BIND(C) wrappers.
-3. Place the resulting `libsw_ref.so` and a Python `sw_ref.py` wrapper in
-   `radiation_solver/offline_ref/` (create the directory).
-
-If the library is absent, the tests **auto-skip** with a clear message
-(they do not fail) — the PyTorch forward fluxes themselves do not need it.
-
-## Files
-
-- `test_swu_ref.py`        — SWU absorber amounts (PUD H2O/CO2)
-- `test_swclr_ref.py`      — SWCLR clear-sky adding matrix
-- `test_swni_ref.py`       — SWNI near-IR solver
-- `test_swr_ref.py`        — SWR cloudy adding matrix
-- `test_swuvo3_ref.py`     — ozone UV transmission
-- `test_sw1s_ref.py`       — SW1S UV/visible band solver
-- `test_sw_solver.py`      — end-to-end SW solver (no Fortran ref needed)
-- `validate_t95_vs_fortran.py` — T95 configuration end-to-end validation
-
-## Running
+Run, for example:
 
 ```bash
-python test_sw_solver.py        # always runs (PyTorch-only)
-pytest test_swu_ref.py          # skips if libsw_ref.so absent
+RAD_ROOT=<package root> RAD_OUT=<results> LD_LIBRARY_PATH=<package root>/offline_ref \
+  python3 validate_sw_bands_era5.py
+pytest test_sw1s_ref.py test_rrtm_gasabs_ref.py        # or the whole directory
 ```
 
-## Paper output
+The tests are skipped when the reference libraries are not built. The test
+files find the package root through `RAD_ROOT`, or in the parent directory of
+the file (package layout), or in `radiation_solver/` of this repository.
 
-Table 1 (per-stage agreement) is derived from these test outputs when the
-Fortran reference library is available.
+## Conventions of the Fortran routines
+
+The shortwave band solvers and the longwave routines take the per-level
+arrays with the surface first, except the aerosol optical depth, the
+specific humidity and its saturation value, which start at the top of the
+atmosphere. `PALBD` is the albedo for diffuse radiation and `PALBP` that for
+parallel radiation. The longwave SETCOEF leaves some quantities undefined
+outside their part of the column; the comparison excludes them.

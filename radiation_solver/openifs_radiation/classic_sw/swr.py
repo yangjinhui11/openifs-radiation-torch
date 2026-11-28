@@ -32,14 +32,16 @@ from .swde import swde as _swde
 _REPSEC = 1.0e-12
 
 
-def swr(knu: int, palbp: torch.Tensor, pcg: torch.Tensor, pcld_bu: torch.Tensor,
+def swr(knu: int, palbd: torch.Tensor, pcg: torch.Tensor, pcld_bu: torch.Tensor,
         pomega: torch.Tensor, psec: torch.Tensor, ptau: torch.Tensor,
         pcgaz_bu: torch.Tensor, ppizaz_bu: torch.Tensor, ptauz_bu: torch.Tensor):
     """Cloudy-sky adding matrix — port of swr.F90.
 
     Args (bottom-up unless noted; cloud fields use Fortran IKL top-down index):
         knu:       spectral interval (1..6).
-        palbp:     (nlon, nsw) surface SW albedo.
+        palbd:     (nlon, nsw) surface albedo for diffuse radiation.  SWR uses
+                   PALBD at the surface (swr.F90: PREFZ(:,:,1) = PALBD); the
+                   albedo for parallel radiation, PALBP, is used by SWCLR.
         pcg:       (nlon, nsw, klev) cloud asymmetry factor.
         pcld_bu:   (nlon, klev) effective cloud fraction, bottom-up (from swu).
         pomega:    (nlon, nsw, klev) cloud SSA.
@@ -55,7 +57,7 @@ def swr(knu: int, palbp: torch.Tensor, pcg: torch.Tensor, pcld_bu: torch.Tensor,
     dt = pcg.dtype
     dev = pcg.device
     ib = knu - 1
-    palbp_k = palbp[:, ib]                         # (nlon,)
+    palbd_k = palbd[:, ib]                         # (nlon,) albedo for diffuse radiation
 
     # Cloud per-band slices (nlon, klev). Fortran indexes these at IKL
     # (top-down) inside the ZC1I loop, and at JKM1 (bottom-up) in the layer
@@ -131,7 +133,7 @@ def swr(knu: int, palbp: torch.Tensor, pcg: torch.Tensor, pcld_bu: torch.Tensor,
     prmue_tail: list = []                     # per-level [nlon], idx 1..klev
 
     # Level-0 init (Fortran PREFZ(JL,1,1)=PALBP, PREFZ(JL,2,1)=PALBP).
-    prefz_prev = torch.stack([palbp_k, palbp_k], dim=1)   # [nlon,2]
+    prefz_prev = torch.stack([palbd_k, palbd_k], dim=1)   # [nlon,2] PALBD (diffuse)
     prefz_list.append(prefz_prev)
 
     for jk_f in range(2, klev + 2):

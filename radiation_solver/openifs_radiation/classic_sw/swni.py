@@ -51,9 +51,9 @@ def _get(key, dev):
         t = _tables[key].to(dev)
         _dev_cache[ck] = t
     return t
-_REPLOG = 1.0e-12
-_REPSC = 1.0e-12
-_REPSCQ = 1.0e-12
+_REPLOG = 1.0e-12     # YOERDU: security of the inverse Laplace step
+_REPSC = 1.0e-4       # YOERDU: cloud-cover security (suecrad.F90)
+_REPSCQ = 1.0e-12     # YOERDU: water-vapour security
 
 
 def _load():
@@ -65,18 +65,24 @@ def _load():
 
 
 def swni(knu: int, paer_td: torch.Tensor, paki: torch.Tensor,
-         palbp: torch.Tensor, pcg: torch.Tensor, pcld_bu: torch.Tensor,
-         pclear: torch.Tensor, pdsig_td: torch.Tensor, pomega: torch.Tensor,
-         poz_td: torch.Tensor, prmu: torch.Tensor, psec: torch.Tensor,
-         ptau: torch.Tensor, pud: torch.Tensor, pwv_td: torch.Tensor,
-         pqs_td: torch.Tensor, rray: torch.Tensor, rsun: torch.Tensor) -> dict:
+         palbd: torch.Tensor, palbp: torch.Tensor, pcg: torch.Tensor,
+         pcld_td: torch.Tensor, pclear: torch.Tensor, pdsig_td: torch.Tensor,
+         pomega: torch.Tensor, poz_td: torch.Tensor, prmu: torch.Tensor,
+         psec: torch.Tensor, ptau: torch.Tensor, pud: torch.Tensor,
+         pwv_td: torch.Tensor, pqs_td: torch.Tensor, rray: torch.Tensor,
+         rsun: torch.Tensor) -> dict:
     """SWNI solver for one near-IR band — port of swni.F90 (NSW=6).
 
     Args mirror sw1s plus paki (nlon,2,6), pwv_td/pqs_td (nlon,klev top-down).
-    pud is per-layer top-down (index 0=TOA boundary). pcld_bu is the effective
-    cloud fraction from swu (caller flips to bottom-up for swr).
+    palbd is the albedo for diffuse radiation (cloudy adding and its JABS
+    recomputation, ZREFZ(:,:,1) = PALBD); palbp is the albedo for parallel
+    radiation (clear-sky adding and the surface upward flux, ZFU(:,1) =
+    ZFD(:,1)*PALBP).  pud is per-layer top-down (index 0 = TOA boundary);
+    pcld_td is the effective cloud fraction from swu, top-down (flipped here
+    for swr).
 
-    Returns dict: pfdown, pfup, pcdown, pcup (nlon,klev+1); psudu2 (nlon,).
+    Returns dict: pfdown, pfup, pcdown, pcup (nlon,klev+1), bottom-up as in
+    the Fortran (index 0 = surface); psudu2 (nlon,).
     """
     _load()
     nlon = psec.shape[0]
@@ -98,9 +104,15 @@ def swni(knu: int, paer_td: torch.Tensor, paki: torch.Tensor,
     zrayl = zrayl.clamp(min=0.0)
 
     # ---- 1. swclr + swr ----
+    # pcg/pomega/ptau arrive top-down; Fortran SWNI receives them from RADLSW
+    # in the same bottom-up order as the cloud fraction and indexes them with
+    # JKM1 both in SWR and in the JABS loop below, so they are flipped here.
+    # SWCLR takes the albedo for parallel radiation and SWR the albedo for
+    # diffuse radiation (as in swni.F90).
     clr = _swclr(knu, 1, paer_td, palbp, pdsig_td, zrayl, psec, rray, prmu)
-    pcld_for_swr = pcld_bu.flip(dims=[1])
-    cld = _swr(knu, palbp, pcg, pcld_for_swr, pomega, psec, ptau,
+    pcld_for_swr = pcld_td.flip(dims=[1])
+    pcg_bu = pcg.flip(dims=[2]); pomega_bu = pomega.flip(dims=[2]); ptau_bu = ptau.flip(dims=[2])
+    cld = _swr(knu, palbd, pcg_bu, pcld_for_swr, pomega_bu, psec, ptau_bu,
                clr["pcgaz"], clr["ppizaz"], clr["ptauz"])
     zrj0 = clr["prj"]; zrk0 = clr["prk"]; zrmu0 = clr["prmu0"]; ztrclr = clr["ptrclr"]
     # swr outputs: pray1/pray2/prefz/ptra1/ptra2 (we re-derive ZRJ/ZRK below).
@@ -109,18 +121,19 @@ def swni(knu: int, paer_td: torch.Tensor, paki: torch.Tensor,
     ztra1 = cld["ptra1"]; ztra2 = cld["ptra2"]; ztrcld = cld["ptrcld"]
     zrmue = cld["prmue"]
 
-    # palbp for this band
+    # palbp (parallel) and palbd (diffuse) for this band
     palbp_k = palbp[:, ib]
-    palbd_k = palbp[:, ib]
+    palbd_k = palbd[:, ib]
 
     # ---- 2. JABS=1,2 loop: re-couple cloud with gas absorption ----
     # autograd-compatible (no JIT).
-    pcg_b = pcg[:, ib, :]
-    pomega_b = pomega[:, ib, :]
-    ptau_b = ptau[:, ib, :]
-    # zrj / zrk are (nlon, 6, nlev1). Columns 0,1 come from zrj0/zrk0;
-    # columns 2..5 (jn=3..6) are filled by the JABS loop below. We collect
-    # per-(jn, level) results in lists and stack at the end.
+    pcg_b = pcg_bu[:, ib, :]
+    pomega_b = pomega_bu[:, ib, :]
+    ptau_b = ptau_bu[:, ib, :]
+    # zrj / zrk are (nlon, 6, nlev1). Columns 0,1 hold the cloudy pseudo-fluxes
+    # that SWR returned (Fortran passes ZRJ/ZRK directly to SWR and SWR fills
+    # JAJ=1,2 for KNU>INU1); columns 2..5 (jn=3..6) are filled by the JABS
+    # loop below. We collect per-(jn, level) results in lists and stack at the end.
     # zrefz_local is (nlon, 2, nlev1): level 0 = palbd_k, then recursive
     # per JABS. ztr_local is (nlon, 2, klev): filled per level.
     # Build zrefz_local / ztr_local as lists over the level axis too.
@@ -138,25 +151,27 @@ def swni(knu: int, paer_td: torch.Tensor, paki: torch.Tensor,
     # zrj/zrk columns 2..5 (jn=3..6): we need per-(jn, level) tensors.
     # Each jn is written only inside the jref loop. Store as dict keyed by
     # jn -> list over level (length nlev1).
-    zrj_cols = {0: list(zrj0[:, 0, :].unbind(dim=1)),   # copy of col 0
-                1: list(zrj0[:, 1, :].unbind(dim=1))}   # copy of col 1
-    zrk_cols = {0: list(zrk0[:, 0, :].unbind(dim=1)),
-                1: list(zrk0[:, 1, :].unbind(dim=1))}
+    zrj_cols = {0: list(cld["prj"][:, 0, :].unbind(dim=1)),   # cloudy col 1 from SWR
+                1: list(cld["prj"][:, 1, :].unbind(dim=1))}   # cloudy col 2 from SWR
+    zrk_cols = {0: list(cld["prk"][:, 0, :].unbind(dim=1)),
+                1: list(cld["prk"][:, 1, :].unbind(dim=1))}
     # NOTE: unbind gives per-level tensors of shape (nlon,); we rebuild
-    # columns via torch.stack at the very end. Columns 0,1 above are the
-    # clear-sky pseudo-fluxes.
+    # columns via torch.stack at the very end.
     for jabs in range(1, 3):
         for jk_f in range(2, klev + 2):
             jkm1 = jk_f - 1; ikl = klev + 1 - jkm1; pud_idx = ikl
             pwv_l = pwv_td[:, ikl - 1].clamp(min=_REPSCQ)
             pqs_l = pqs_td[:, ikl - 1]; cld_l = pcld_for_swr[:, jkm1 - 1]
             pud_jabs = pud[:, jabs - 1, pud_idx]
-            if jabs == 1:
-                zbb = pud_jabs * pqs_l / pwv_l
-                zcneb = torch.clamp(cld_l, min=_REPSC, max=1.0 - _REPSC)
-                zaa = torch.clamp((pud_jabs - zcneb * zbb) / (1.0 - zcneb), min=_REPSCQ)
-            else:
-                zaa = pud_jabs; zbb = zaa
+            # The water vapour of the layer is split between its clear and
+            # cloudy parts only for JABS = 1 and a cloud fraction above REPSC;
+            # otherwise ZAA = ZBB = PUD (Fortran IF block).
+            split = (cld_l > _REPSC) if jabs == 1 else torch.zeros_like(cld_l, dtype=torch.bool)
+            zcneb = torch.clamp(cld_l, min=_REPSC, max=1.0 - _REPSC)
+            zbb_c = pud_jabs * pqs_l / pwv_l
+            zaa_c = torch.clamp((pud_jabs - zcneb * zbb_c) / (1.0 - zcneb), min=_REPSCQ)
+            zaa = torch.where(split, zaa_c, pud_jabs)
+            zbb = torch.where(split, zbb_c, pud_jabs)
             om_c = pomega_b[:, jkm1 - 1]; tau_c = ptau_b[:, jkm1 - 1]; zw = om_c
             zto1 = tau_c / zw + ztauz[:, jkm1 - 1] / zpzaz[:, jkm1 - 1] + zbb * paki[:, jabs - 1, ib]
             zr21 = tau_c + ztauz[:, jkm1 - 1]; zr22 = tau_c / zr21
@@ -365,7 +380,12 @@ def swni(knu: int, paer_td: torch.Tensor, paki: torch.Tensor,
     zw4f = torch.zeros(nlon, dtype=dt, device=dev); zw5f = torch.zeros(nlon, dtype=dt, device=dev)
     zr1 = torch.zeros(nlon, dtype=dt, device=dev)
     # --- Autograd-compatible flux assembly (no in-place index assign) ---
-    # pfdown sweep: bottom (klev) -> top (0), recursive adding
+    # Sections 6.1/6.2 of swni.F90 are level-local transforms of the unscaled
+    # pseudo-fluxes of section 4.3, NOT recurrences:
+    #   PFDOWN(IKL) = ((1-PCLEAR)*ZR1*ZR4*PFDOWN_unscaled(IKL) + PCLEAR*ZFD(IKL))*RSUN
+    # with ZR1 and ZR4 from the absorber amounts accumulated from the TOA down
+    # to IKL. Using the already scaled value of the level above would multiply
+    # the cloudy stream by RSUN once per level.
     _pfdown_list = [None] * nlev1
     _pcdown_list = [None] * nlev1
     _pfdown_list[klev] = ((1.0 - pclear) * pfdown[:, klev] + pclear * zfd[:, klev]) * rsun_k
@@ -375,11 +395,12 @@ def swni(knu: int, paer_td: torch.Tensor, paki: torch.Tensor,
         zrr = 1.0 / zrmue[:, ikl - 1].clamp(min=1e-10)
         zw1 = zw1 + poz_td[:, poz_idx] * zrr; zw4f = zw4f + pud[:, 3, pud_idx] * zrr; zw5f = zw5f + pud[:, 4, pud_idx] * zrr
         zr4f = torch.exp(-rswce_k * zw4f - rswcp_k * zw5f); zr1 = _swtt(knu, iabsl, zw1)
-        _pfdown_list[ikl - 1] = ((1.0 - pclear) * zr1 * zr4f * _pfdown_list[ikl] + pclear * zfd[:, ikl - 1]) * rsun_k
+        _pfdown_list[ikl - 1] = ((1.0 - pclear) * zr1 * zr4f * pfdown[:, ikl - 1] + pclear * zfd[:, ikl - 1]) * rsun_k
         _pcdown_list[ikl - 1] = zfd[:, ikl - 1] * rsun_k
     pfdown = torch.stack(_pfdown_list, dim=1)
     pcdown = torch.stack(_pcdown_list, dim=1)
-    # pfup sweep: top (0) -> bottom (klev), recursive adding
+    # upward fluxes: same level-local transform, absorber amounts continue to
+    # accumulate from the end of the downward sweep with the diffuse secant 1.66
     _pfup_list = [None] * nlev1
     _pcup_list = [None] * nlev1
     _pfup_list[0] = ((1.0 - pclear) * zr1 * zr4f * pfup[:, 0] + pclear * zfu[:, 0]) * rsun_k
@@ -388,7 +409,7 @@ def swni(knu: int, paer_td: torch.Tensor, paki: torch.Tensor,
         ikm1 = jk - 1; poz_idx = klev - ikm1; pud_idx = klev + 1 - ikm1
         zw1 = zw1 + poz_td[:, poz_idx] * 1.66; zw4f = zw4f + pud[:, 3, pud_idx] * 1.66; zw5f = zw5f + pud[:, 4, pud_idx] * 1.66
         zr4f = torch.exp(-rswce_k * zw4f - rswcp_k * zw5f); zr1 = _swtt(knu, iabsl, zw1)
-        _pfup_list[jk - 1] = ((1.0 - pclear) * zr1 * zr4f * _pfup_list[jk - 2] + pclear * zfu[:, jk - 1]) * rsun_k
+        _pfup_list[jk - 1] = ((1.0 - pclear) * zr1 * zr4f * pfup[:, jk - 1] + pclear * zfu[:, jk - 1]) * rsun_k
         _pcup_list[jk - 1] = zfu[:, jk - 1] * rsun_k
     pfup = torch.stack(_pfup_list, dim=1)
     pcup = torch.stack(_pcup_list, dim=1)

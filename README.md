@@ -1,57 +1,86 @@
-# 可微分 OpenIFS 辐射参数化（Differentiable OpenIFS Radiation）
+# openifs-radiation-torch
 
-ECMWF OpenIFS 48r1 短波（6 波段）与长波（RRTM-G）辐射参数化的 PyTorch 逐位精确移植，支持自动微分，可用于梯度敏感性分析与参数校准。
+ECMWF OpenIFS 48r1 在关闭 ecRad（`LECSRAD = .FALSE.`）时运行的两个辐射方案的 PyTorch 可微分重写：源于 Fouquart and Bonnel (1980) 与 Morcrette (1991) 的六波段短波方案，以及 16 波段的 RRTM-G 长波方案（Mlawer et al., 1997; Iacono et al., 2008）。
+
+每个 Fortran 例程都被改写为双精度张量运算，逐步沿用原来的算术。因此这两个方案可以在 GPU 上对一批大气柱求值，并可用自动微分求导。这里没有训练任何东西，也没有拟合任何系数：它是同一个方案的另一种语言实现，不是机器学习代理模型。
+
+## 与 Fortran 代码的一致性
+
+与通过动态库调用的未改动 OpenIFS 48r1 例程相比：
+
+- 在 2,700 个 ERA5 柱的每一层上，短波通量相差不超过 2e-8 W m-2，长波通量不超过 7e-13 W m-2，晴空和有云均如此；对两个方案来说这都是舍入误差水平。
+- 单个例程在随机输入和 ERA5 柱上一致到几个 1e-13（短波，以入射通量为单位）和 2e-14（长波，相对值）。
+- 导数与中心有限差分的相对误差为 1e-11 至 1e-8（短波）和 1e-7 至 1e-6（长波）。
+
+比较程序在 `experiments/e01_bitexact_verification/`（论文表 2）。
 
 ## 目录结构
 
 ```
-radi_paper/
-├── AGU_JAMES_AGUTeX_Article/     # 论文 LaTeX 源码与编译产物
-│   ├── agujournaltemplate.tex     # 主文稿
-│   ├── agujournal2019.cls         # AGU 文档类
-│   └── agusample.bib             # 参考文献
-├── radiation_solver/              # 辐射参数化 PyTorch 代码
-│   └── openifs_radiation/
-│       ├── classic_sw/            # 短波 6 波段方案（SWU/SWCLR/SWR/SWDE/SWTT/SW1S/SWNI）
-│       └── rrtm_lw/               # 长波 RRTM-G 方案
-├── experiments/                   # 实验脚本与数据
-│   ├── e01_bitexact_verification/ # 逐内核 bit-exact 验证
-│   ├── e02_era5_fluxes/           # ERA5 驱动的通量与加热率
-│   ├── e03_gradient_sensitivity/  # autograd 梯度敏感性 + SW+LW 联合反馈核
-│   ├── e04_parameter_calibration/ # 梯度参数校准
-│   ├── fig4_global_gradients/     # 全球 SW+LW 敏感性场 + LW 验证
-│   ├── calibration/               # 校准实验数据与绘图
-│   └── perf_benchmark/            # CPU/GPU 性能基准
-├── paper_figure/                  # 论文用图（PDF + PNG）
-├── presentation/                  # 本科生讲义（HTML）
-└── data/                          # 大数据文件说明
+radiation_solver/
+  openifs_radiation/
+    classic_sw/        短波：SWU、SWTT、SWTT1、SWUVO3、SWDE、SWCLR、SWR、SW1S、SWNI
+    rrtm_lw/           长波：ECRT、SETCOEF、GASABS（16 波段）、RTRN1A；查表数据
+  offline_ref/         Fortran 参考：BIND(C) 封装、构建脚本和说明
+experiments/
+  run_all_v2.sh        重新生成论文的全部结果
+  plot_all_v2.py       绘制论文的 12 幅图
+  era5_common.py、rad_runners.py、path_config.py、plot_style.py   共用模块
+  e01_bitexact_verification/   与 Fortran 例程的比较；例程测试
+  e02_era5_fluxes/             ERA5 输入、通量廓线、晴空短波分布图
+  fig4_global_gradients/       长波分布图和云辐射效应
+  e03_gradient_sensitivity/    导数与有限差分的比较、敏感性分布图
+  calibration/                 三个参数校准实验
+  perf_benchmark/              GPU 与单核 CPU 上的运行时间
+  */results_v2/                图和论文数字所依据的结果文件
+paper_figure/                  论文图（PDF 和 PNG）
+presentation/                  讲义（HTML）
+data/                          ERA5 输入的说明
 ```
 
-## 核心特性
+## 使用
 
-- **逐位精确**：SW 12 个内核 + LW RRTM-G 全链相对 Fortran 参考达成 ULP 级一致（max |Δ| < 10⁻¹⁴）
-- **自动可微**：SW + LW 完整辐射链可经 PyTorch autograd 反向传播，FD 交叉检验 rel_err < 10⁻¹⁰
-- **GPU 加速**：同一代码在 NVIDIA A100 上运行，约 8000 列 × 137 层 SW+LW 计算在 2 秒内完成
+```python
+from openifs_radiation.classic_sw.driver import sw_solver
+from openifs_radiation.rrtm_lw.driver import rrtm_rrtm_140gp
+from openifs_radiation.rrtm_lw.ecrt import RadLSWInputs
+
+fd = sw_solver(p_half=..., temp=..., q_h2o=..., q_co2_vmr=..., mu0=..., albd=..., albp=..., ...)   # torch 张量
+out = rrtm_rrtm_140gp(RadLSWInputs(...), novlp=1)
+out["flux_up"].sum().backward()
+```
+
+`albd` 是漫射辐射的地表反照率，`albp` 是平行（直接）辐射的反照率；方案在不同位置使用二者。这一接口上的数组自上而下排列（下标 0 为大气顶）。
+
+## 运行测试
+
+```bash
+pytest experiments/e01_bitexact_verification
+```
+
+与 Fortran 例程的比较需要参考库；未构建时自动跳过。构建需要 OpenIFS 48r1 源码树，见 `radiation_solver/offline_ref/README.md`。
+
+## 复现论文
+
+1. 从 Copernicus Climate Data Store 下载 2024 年 1 月 1 日 00 UTC、137 个模式层的 ERA5 分析场，用 `experiments/e02_era5_fluxes/prepare_era5.sh`（CDO；纬度 0.25° × 经度 1°，720 × 360 列）生成输入文件。
+2. 把 `experiments/era5_common.py` 中的 `ERA5_NC_DEFAULT` 指向该文件。
+3. `bash experiments/run_all_v2.sh` 在三块 GPU 上运行实验（按需修改脚本中的设备号），`python3 plot_all_v2.py` 绘图。`RAD_ROOT` 指向包含 `openifs_radiation` 和 `offline_ref` 的目录，`RAD_OUT` 为结果目录，`LD_LIBRARY_PATH` 包含参考库。
+
+## 性能
+
+在一块 NVIDIA A100（80 GB）上、不使用编译优化时，短波方案计算 T42 网格的 8,192 个柱需要 4.7 s，长波方案 1.1 s（137 层）；Fortran 短波代码在单核上计算同样的柱需要 4.0 s，131,072 个柱时 GPU 比单核快 12 倍。柱数少时，每次调用约 4.6 s 的固定开销占主导。
 
 ## 环境依赖
 
-- Python ≥ 3.10
-- PyTorch ≥ 2.0（建议 CUDA 支持）
-- NumPy, Matplotlib, netCDF4
-- gfortran（编译 Fortran 参考库）
-- LaTeX（编译论文；推荐 MiKTeX，AGU `agujournal2019.cls`）
-
-## 数据文件说明
-
-实验使用的 ERA5 再分析数据来自 Copernicus Climate Data Store（公开），通过 CDO 工具从谱空间 GRIB 转换为 0.5° 网格点数据。因体积过大（5.5 GB）未纳入仓库。各实验目录内的 `*.json` / `*.npz` 为已产出的最终结果，可直接用于绘图复现。从原始 ERA5 GRIB 重建完整数据的说明见 `e02_era5_fluxes/gen_data.py`。
+Python >= 3.10，PyTorch >= 2.0（建议 CUDA），NumPy、Matplotlib、netCDF4、cartopy（地图）；ERA5 输入需要 CDO；参考库需要 gfortran 和 OpenIFS 48r1 源码树。
 
 ## 许可
 
-- OpenIFS 源码遵循 ECMWF OpenIFS 许可证
-- PyTorch 移植代码与实验脚本按 MIT 许可发布
-- ERA5 数据来自 Copernicus Climate Data Store（Hersbach et al. 2020）
+- OpenIFS 源码：ECMWF OpenIFS License（不在本仓库内）
+- PyTorch 重写与实验脚本：MIT License
+- ERA5 数据：Copernicus Climate Data Store（Hersbach et al., 2020）
 
 ## 联系
 
-Yang Jinhui — National University of Defense Technology, Changsha, China
-通讯作者：Zhao Juan — zhaojuan@nudt.edu.cn
+Yang Jinhui — 国防科技大学，长沙
+通信作者：Zhao Juan — zhaojuan@nudt.edu.cn

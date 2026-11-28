@@ -212,21 +212,11 @@ def _build_sw_inputs(state: "RadinaState", clamped: dict,
             pressure=state.paprsf.T, temperature=state.pt.T, dp=state.pdp.T,
             land_sea_mask=state.pslm, dtype=dt,
         )
-        # sw_opt returns (nlev, nlon, nsw); permute to (nlon, nlev, nsw).
-        tau_l = sw_opt["tau_l"].permute(1, 0, 2)
-        tau_i = sw_opt["tau_i"].permute(1, 0, 2)
-        ol = sw_opt["omega_l"].permute(1, 0, 2)
-        oi = sw_opt["omega_i"].permute(1, 0, 2)
-        gl = sw_opt["g_l"].permute(1, 0, 2)
-        gi = sw_opt["g_i"].permute(1, 0, 2)
-        # Combine liquid + ice: ZTAU = tau_l + tau_i
-        ztau = tau_l + tau_i
-        # ZOMEGA = (tau_l*ol + tau_i*oi) / ZTAU  (weighted SSA)
-        ztau_safe = ztau.clamp(min=1e-30)
-        zomega = (tau_l * ol + tau_i * oi) / ztau_safe
-        # ZCG = (tau_l*ol*gl + tau_i*oi*gi) / (tau_l*ol + tau_i*oi)
-        scat = (tau_l * ol + tau_i * oi).clamp(min=1e-30)
-        zcg = (tau_l * ol * gl + tau_i * oi * gi) / scat
+        # sw_opt returns (nlev, nlon, nsw). Combine liquid + ice with the mix
+        # of radlsw.F90 (cloud-free cells keep tau = 0, omega = 1, g = 0), then
+        # permute to (nlon, nlev, nsw).
+        from .radlsw_sw_cloud_optics import combine_cloud_sw_optics
+        ztau, zomega, zcg = (t.permute(1, 0, 2) for t in combine_cloud_sw_optics(sw_opt))
         # Reshape to (nlon, nsw, nlev) for sw_solver (band axis second).
         pcg = zcg.permute(0, 2, 1).contiguous()
         pomega = zomega.permute(0, 2, 1).contiguous()

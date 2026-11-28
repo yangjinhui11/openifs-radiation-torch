@@ -1,0 +1,23 @@
+{
+ "ncol": 2700,
+ "grid": "60x45 subsample, 3 deg lat x 8 deg lon",
+ "sw_cre_sfc_mean": -73.38495212536117,
+ "sw_cre_toa_mean": -57.78073104305502,
+ "lw_cre_toa_mean": 23.53739327758836,
+ "lw_cre_sfc_mean": 24.959794117115955,
+ "net_cre_toa_mean": -34.24333776546668,
+ "lw_cre_toa_min": -10.507642023240521,
+ "lw_cre_toa_max": 178.31575357010036,
+ "sw_cre_sfc_min": -918.0253876389486,
+ "olr_clear_min": 141.0282267962988,
+ "olr_clear_max": 315.7024664556154,
+ "olr_clear_mean": 260.4714404527845,
+ "olr_cloudy_mean": 236.93404717519616,
+ "lw_sfc_clear_min": 84.94232711463127,
+ "lw_sfc_clear_max": 432.75421329682285,
+ "lw_sfc_clear_mean": 309.393254324196,
+ "sw_sfc_clear_max": 1092.6907349877122,
+ "sw_sfc_clear_mean": 255.108569394892,
+ "cloudy_fraction_of_columns": 0.9311111111111111,
+ "runtime_s": 69.46582770347595
+}

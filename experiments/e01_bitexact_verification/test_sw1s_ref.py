@@ -9,6 +9,7 @@ PCLEAR.
 This test exercises the full chain: swclr → swr → swtt1 → swuvo3 → flux.
 """
 from __future__ import annotations
+import os
 import sys
 from pathlib import Path
 
@@ -17,14 +18,16 @@ import pytest
 import torch
 
 _HERE = Path(__file__).resolve().parent
-_PKG_ROOT = _HERE.parent
-if str(_PKG_ROOT) not in sys.path:
-    sys.path.insert(0, str(_PKG_ROOT))
+# the directory that holds openifs_radiation and offline_ref: $RAD_ROOT, the parent of this file
+# (package layout) or radiation_solver/ of the repository
+_PKG_ROOT = next(p for p in (os.environ.get("RAD_ROOT"), _HERE.parent, _HERE.parent.parent / "radiation_solver")
+                 if p and (Path(p) / "openifs_radiation").is_dir())
+sys.path[:0] = [str(_PKG_ROOT / "offline_ref"), str(_PKG_ROOT)]
 
 _SKIP = None
 try:
     from offline_ref.sw_ref import SwRef
-    if not (_HERE.parent / "offline_ref" / "libsw_ref.so").exists():
+    if not (_PKG_ROOT / "offline_ref" / "libsw_ref.so").exists():
         _SKIP = "libsw_ref.so not built (run offline_ref/build_ref.sh)"
 except Exception as e:  # noqa: BLE001
     _SKIP = f"offline SW ref unavailable: {e}"
@@ -55,20 +58,20 @@ def _build_inputs(nlon=3, nlev=12, seed=17):
     mu0 = torch.from_numpy(rng.uniform(0.3, 0.95, (nlon,)).astype(np.float64))
     psec = 1.0 / mu0
 
-    # Compute PCLEAR/PCLD from pcldsw using the swu overlap logic (NOVLP=1).
+    # PCLEAR/PCLD from the cloud fractions with the overlap logic of swu
+    # (NOVLP=1), from the top of the column downwards; every array stays
+    # top-down, so the cloud fraction and the optical properties of a layer
+    # refer to the same layer.
     _REPSEC = 1.0e-12
     zclear = torch.ones(nlon, dtype=dt)
     zcloud = torch.zeros(nlon, dtype=dt)
-    zc1j = torch.zeros(nlon, nlev + 1, dtype=dt)
-    for jk in range(1, nlev + 1):
-        jkl = nlev + 1 - jk
-        pc = pcldsw[:, jkl - 1]
+    for jk in range(nlev):
+        pc = pcldsw[:, jk]
         ziclear = 1.0 / (1.0 - torch.clamp(zcloud, max=1.0 - _REPSEC))
         zclear = zclear * (1.0 - torch.maximum(pc, zcloud)) * ziclear
-        zc1j[:, jkl - 1] = 1.0 - zclear
         zcloud = pc
-    pclear = 1.0 - zc1j[:, 0]
-    zicloud = 1.0 / (1.0 - pclear).clamp(min=1e-300)
+    pclear = zclear
+    zicloud = torch.where(pclear < 1.0 - _REPSEC, 1.0 / (1.0 - pclear.clamp(max=1.0 - _REPSEC)), torch.zeros_like(pclear))
     pcld = (pcldsw * zicloud.unsqueeze(1)).clamp(min=0.0, max=1.0)
 
     return dict(nlon=nlon, nlev=nlev, paer=paer, palbd=palbd, palbp=palbp,
@@ -83,12 +86,11 @@ def sw_ref():
     return r
 
 
-# Acceptance tolerance. The PORT_SCOPE §3.1 cloudy-sky criterion is max|d|<1e-6.
-# The current torch sw1s matches Fortran to ~1e-9 (clear-sky) and ~1e-5 (cloudy).
-# The cloudy residual is dominated by the pclear/pcld overlap computation,
-# which cannot be validated against rad_ref_swu (that wrapper zeros PCLDSW
-# internally). A real RADLSW dump is needed to close the last gap.
-_TOL = 5e-4
+# The fluxes of the two implementations differ by a few units in the last
+# place (a handful of 1e-16 on these inputs).  The albedos for diffuse and for
+# parallel radiation are drawn independently, so the test also checks that the
+# port uses each of them where sw1s.F90 does.
+_TOL = 1e-12
 
 
 @pytest.mark.skipif(_SKIP is not None, reason=_SKIP or "")
@@ -107,17 +109,19 @@ def test_sw1s_bitexact(sw_ref, knu):
     # torch sw1s computes ZRAYL from rray+prmu itself, so we don't pass prayl.
 
     out_t = torch_sw1s(
-        knu, prof["paer"], prof["palbp"], prof["pdsig"], prof["psec"],
+        knu, prof["paer"], prof["palbd"], prof["palbp"], prof["pdsig"], prof["psec"],
         prof["prmu"], prof["pud"], prof["poz"], prof["pcg"], prof["pomega"],
         prof["ptau"], prof["pcld"], prof["pclear"], None, rray, rsun)
 
-    # Fortran: flip top-down -> bottom-up for POZ/PUD/PDSIG/PCLD; PAER top-down.
+    # Fortran: SW1S receives every per-layer array bottom-up (POZ, PUD, PDSIG,
+    # PCLD and the cloud optical properties, as RADLSW stores them); PAER is
+    # top-down. The torch arrays are top-down.
     paer_f = prof["paer"].numpy()
     palbd_f = prof["palbd"].numpy()
     palbp_f = prof["palbp"].numpy()
-    pcg_f = prof["pcg"].numpy()
-    pomega_f = prof["pomega"].numpy()
-    ptau_f = prof["ptau"].numpy()
+    pcg_f = np.asfortranarray(prof["pcg"].numpy()[:, :, ::-1])
+    pomega_f = np.asfortranarray(prof["pomega"].numpy()[:, :, ::-1])
+    ptau_f = np.asfortranarray(prof["ptau"].numpy()[:, :, ::-1])
     pcld_f = np.asfortranarray(prof["pcld"].numpy()[:, ::-1])
     pdsig_f = np.asfortranarray(prof["pdsig"].numpy()[:, ::-1])
     poz_f = np.asfortranarray(prof["poz"].numpy()[:, ::-1])
@@ -126,9 +130,10 @@ def test_sw1s_bitexact(sw_ref, knu):
                         prof["pclear"].numpy(), pdsig_f, pomega_f, poz_f,
                         prof["prmu"].numpy(), prof["psec"].numpy(), ptau_f, pud_f)
 
-    # Both torch and Fortran PFD/PFU are top-down (index 0=TOA, last=surface).
-    # Fortran sw1s writes PFD(:,:,IKL=KLEV+1-JK) and PFD(:,:,KLEV+1)=TOA
-    # boundary; IKL=KLEV is top layer. So Fortran output index 0=TOA already.
+    # Both torch and Fortran PFD/PFU are bottom-up (Fortran writes
+    # PFD(:,:,IKL=KLEV+1-JK) and PFD(:,:,KLEV+1) = TOA boundary), so the two
+    # arrays are compared as they are.
+    assert np.isfinite(out_f["pfd"]).all()
     worst = 0.0
     for key in ("pfd", "pfu", "pcd", "pcu"):
         t = out_t[key].numpy()

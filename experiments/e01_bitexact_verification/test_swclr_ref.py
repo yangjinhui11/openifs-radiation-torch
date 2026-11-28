@@ -14,6 +14,7 @@ internally and returns Fortran-indexed arrays (PREFZ index 1 = surface). The
 Fortran reference returns the same layout, so comparison is direct.
 """
 from __future__ import annotations
+import os
 import sys
 from pathlib import Path
 
@@ -22,14 +23,16 @@ import pytest
 import torch
 
 _HERE = Path(__file__).resolve().parent
-_PKG_ROOT = _HERE.parent
-if str(_PKG_ROOT) not in sys.path:
-    sys.path.insert(0, str(_PKG_ROOT))
+# the directory that holds openifs_radiation and offline_ref: $RAD_ROOT, the parent of this file
+# (package layout) or radiation_solver/ of the repository
+_PKG_ROOT = next(p for p in (os.environ.get("RAD_ROOT"), _HERE.parent, _HERE.parent.parent / "radiation_solver")
+                 if p and (Path(p) / "openifs_radiation").is_dir())
+sys.path[:0] = [str(_PKG_ROOT / "offline_ref"), str(_PKG_ROOT)]
 
 _SKIP = None
 try:
     from offline_ref.sw_ref import SwRef
-    if not (_HERE.parent / "offline_ref" / "libsw_ref.so").exists():
+    if not (_PKG_ROOT / "offline_ref" / "libsw_ref.so").exists():
         _SKIP = "libsw_ref.so not built (run offline_ref/build_ref.sh)"
 except Exception as e:  # noqa: BLE001
     _SKIP = f"offline SW ref unavailable: {e}"

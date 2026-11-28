@@ -275,13 +275,18 @@ def prepare_rrtm_profile(
     wbrodl = coldry * (1.0 - zsummol)
 
     # Convert trace-gas VMRs to column amounts (molecules/cm2).
-    wkl[..., 0] = coldry * wkl[..., 0]
-    wkl[..., 1] = coldry * wkl[..., 1]
-    wkl[..., 2] = coldry * wkl[..., 2]
-    wkl[..., 3] = coldry * wkl[..., 3]
-    wkl[..., 4] = 0.0
-    wkl[..., 5] = coldry * wkl[..., 5]
-    wkl[..., 6] = coldry * wkl[..., 6]
+    n_extra = wkl.shape[-1] - 7
+    wkl_modified = torch.stack([
+        coldry * wkl[..., 0],
+        coldry * wkl[..., 1],
+        coldry * wkl[..., 2],
+        coldry * wkl[..., 3],
+        torch.zeros_like(wkl[..., 4]),
+        coldry * wkl[..., 5],
+        coldry * wkl[..., 6],
+    ], dim=-1)
+    wkl_padding = torch.zeros((*wkl.shape[:-1], n_extra), dtype=wkl.dtype, device=wkl.device)
+    wkl = torch.cat([wkl_modified, wkl_padding], dim=-1)
 
     # Cross-section gases scaled by COLDRY and 1.E-20 (matching Fortran).
     wx = coldry.unsqueeze(-1) * wx * 1.0e-20

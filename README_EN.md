@@ -1,55 +1,85 @@
-# Differentiable OpenIFS Radiation
+# openifs-radiation-torch
 
-A bit-exact PyTorch port of the ECMWF OpenIFS 48r1 shortwave (6-band) and longwave (RRTM-G) radiation parameterization, supporting automatic differentiation for gradient-based sensitivity analysis and parameter calibration.
+A differentiable PyTorch reformulation of the two radiation schemes that ECMWF OpenIFS 48r1 runs when ecRad is switched off (`LECSRAD = .FALSE.`): the six-band shortwave scheme that goes back to Fouquart and Bonnel (1980) and Morcrette (1991), and the 16-band RRTM-G longwave scheme (Mlawer et al., 1997; Iacono et al., 2008).
 
-## Repository Structure
+Every Fortran routine is rewritten as double-precision tensor operations that follow the original arithmetic operation by operation. The schemes can therefore be evaluated for batches of atmospheric columns on a GPU and differentiated by automatic differentiation. Nothing is trained and no coefficient is fitted: this is the same scheme in another language, not a machine-learning emulator.
+
+## Agreement with the Fortran code
+
+Compared with the unmodified OpenIFS 48r1 routines, called through a shared library:
+
+- Shortwave fluxes agree to within 2e-8 W m-2 and longwave fluxes to within 7e-13 W m-2 at every level of 2,700 ERA5 columns, in clear sky and with ERA5 clouds; that is round-off for both schemes.
+- The single routines agree to within a few 1e-13 (shortwave, in units of the incident flux) and 2e-14 (longwave, relative), on random inputs and on ERA5 columns.
+- The derivatives agree with central finite differences to relative errors of 1e-11 to 1e-8 (shortwave) and 1e-7 to 1e-6 (longwave).
+
+The comparisons are in `experiments/e01_bitexact_verification/` (Table 2 of the paper).
+
+## Repository structure
 
 ```
-radi_paper/
-├── AGU_JAMES_AGUTeX_Article/     # Paper LaTeX source
-│   ├── agujournaltemplate.tex     # Main manuscript
-│   ├── agujournal2019.cls         # AGU document class
-│   └── agusample.bib             # Bibliography
-├── radiation_solver/              # Radiation parameterization code
-│   └── openifs_radiation/
-│       ├── classic_sw/            # Shortwave 6-band scheme
-│       └── rrtm_lw/               # Longwave RRTM-G scheme
-├── experiments/                   # Experiment scripts and data
-│   ├── e01_bitexact_verification/ # Per-kernel bit-exact verification
-│   ├── e02_era5_fluxes/           # ERA5-driven fluxes and heating rates
-│   ├── e03_gradient_sensitivity/  # Autograd gradients + SW+LW feedback kernels
-│   ├── e04_parameter_calibration/ # Gradient-based parameter calibration
-│   ├── fig4_global_gradients/     # Global SW+LW sensitivity maps + LW verification
-│   ├── calibration/               # Calibration experiment data and plots
-│   └── perf_benchmark/            # CPU/GPU performance benchmarks
-├── paper_figure/                  # Paper figures (PDF + PNG)
-├── presentation/                  # Undergraduate lecture notes (HTML)
-└── data/                          # Large data file notes
+radiation_solver/
+  openifs_radiation/
+    classic_sw/        shortwave: SWU, SWTT, SWTT1, SWUVO3, SWDE, SWCLR, SWR, SW1S, SWNI
+    rrtm_lw/           longwave: ECRT, SETCOEF, GASABS (16 bands), RTRN1A; tables
+  offline_ref/         Fortran reference: BIND(C) wrappers, build script and README
+experiments/
+  run_all_v2.sh        regenerates every result of the paper
+  plot_all_v2.py       draws the twelve manuscript figures
+  era5_common.py, rad_runners.py, path_config.py, plot_style.py   shared helpers
+  e01_bitexact_verification/   comparisons with the Fortran routines; kernel tests
+  e02_era5_fluxes/             ERA5 input, flux profiles, clear-sky shortwave maps
+  fig4_global_gradients/       longwave maps and cloud radiative effect
+  e03_gradient_sensitivity/    derivatives against finite differences, sensitivity maps
+  calibration/                 three parameter-calibration experiments
+  perf_benchmark/              run times on GPU and on one CPU core
+  */results_v2/                result files the figures and the numbers of the paper are built from
+paper_figure/                  manuscript figures (PDF and PNG)
+presentation/                  lecture notes (HTML)
+data/                          notes on the ERA5 input
 ```
 
-## Key Features
+## Use
 
-- **Bit-exact**: All 12 SW kernels and the LW RRTM-G chain achieve ULP-level agreement with the Fortran reference (max |Δ| < 10⁻¹⁴)
-- **Fully differentiable**: Both SW and LW chains support autograd backward pass; FD cross-check rel_err < 10⁻¹⁰
-- **GPU accelerated**: Same code runs on NVIDIA A100; ~8,000 columns × 137 levels SW+LW in under 2 seconds
+```python
+import torch
+from openifs_radiation.classic_sw.driver import sw_solver
+from openifs_radiation.rrtm_lw.driver import rrtm_rrtm_140gp
+from openifs_radiation.rrtm_lw.ecrt import RadLSWInputs
+
+fd = sw_solver(p_half=..., temp=..., q_h2o=..., q_co2_vmr=..., mu0=..., albd=..., albp=..., ...)   # torch tensors
+out = rrtm_rrtm_140gp(RadLSWInputs(...), novlp=1)
+out["flux_up"].sum().backward()
+```
+
+`albd` is the surface albedo for diffuse radiation and `albp` the albedo for parallel (direct) radiation; the scheme uses the two in different places. Arrays are top-down (index 0 at the top of the atmosphere) at this interface.
+
+## Running the tests
+
+```bash
+pytest experiments/e01_bitexact_verification
+```
+
+The comparisons with the Fortran routines need the reference libraries; they are skipped when these are not built. Building them requires an OpenIFS 48r1 source tree; see `radiation_solver/offline_ref/README.md`.
+
+## Reproducing the paper
+
+1. Download the ERA5 analysis of 1 January 2024, 00 UTC, on 137 model levels from the Copernicus Climate Data Store and build the input file with `experiments/e02_era5_fluxes/prepare_era5.sh` (CDO; 0.25° latitude by 1° longitude, 720 by 360 columns).
+2. Set `ERA5_NC_DEFAULT` in `experiments/era5_common.py` to that file.
+3. `bash experiments/run_all_v2.sh` runs the experiments on three GPUs (edit the device numbers in the script), `python3 plot_all_v2.py` draws the figures. Set `RAD_ROOT` to the directory that holds `openifs_radiation` and `offline_ref`, `RAD_OUT` to the result directory and `LD_LIBRARY_PATH` to the reference libraries.
+
+## Performance
+
+On one NVIDIA A100 (80 GB), in eager mode, the shortwave scheme takes 4.7 s for the 8,192 columns of a T42 grid and the longwave scheme 1.1 s (137 levels); the Fortran shortwave code needs 4.0 s for the same columns on one processor core, and for 131,072 columns the GPU is 12 times faster than one core. A fixed overhead of about 4.6 s per call dominates for small numbers of columns.
 
 ## Dependencies
 
-- Python ≥ 3.10
-- PyTorch ≥ 2.0 (CUDA recommended)
-- NumPy, Matplotlib, netCDF4
-- gfortran (for building the Fortran reference library)
-- LaTeX (MiKTeX recommended, with AGU `agujournal2019.cls`)
-
-## Data Files
-
-ERA5 reanalysis data are publicly available from the Copernicus Climate Data Store. The original spectral GRIB files (~5.5 GB) are transformed to a 0.5° regular grid using CDO. Due to size, these are not included in the repository. Each experiment directory contains pre-computed `*.json` / `*.npz` result files for direct figure reproduction. Instructions for regenerating full-resolution data from ERA5 GRIB are in `e02_era5_fluxes/gen_data.py`.
+Python >= 3.10, PyTorch >= 2.0 (CUDA recommended), NumPy, Matplotlib, netCDF4, cartopy (maps); CDO for the ERA5 input; gfortran and an OpenIFS 48r1 source tree for the reference library.
 
 ## License
 
-- OpenIFS source code: ECMWF OpenIFS License
-- PyTorch port and experiment scripts: MIT License
-- ERA5 data: Copernicus Climate Data Store (Hersbach et al. 2020)
+- OpenIFS source code: ECMWF OpenIFS License (not part of this repository)
+- PyTorch reformulation and experiment scripts: MIT License
+- ERA5 data: Copernicus Climate Data Store (Hersbach et al., 2020)
 
 ## Contact
 

@@ -303,7 +303,9 @@ def sw_solver(p_half, temp, q_h2o, q_co2_vmr, mu0, albd, albp,
         mu0:       (nlon,) cos(solar zenith angle) — NOTE: this is the
                    RRAE-corrected ZAMU0 from radina in production; sw_solver
                    uses it as-is (swu does not re-apply curvature).
-        albd/albp: (nlon, nsw) surface SW albedo (diffuse/direct).
+        albd/albp: (nlon, nsw) surface SW albedo for diffuse / parallel (direct)
+                   radiation, used where sw1s.F90 and swni.F90 use PALBD and
+                   PALBP (the two are not interchangeable).
         pcldsw:    (nlon, klev) SW cloud fraction (top-down, from radlsw).
         aer:       (nlon, 6, klev) Tegen aerosol optical thickness (top-down).
         poz:       (nlon, klev) O3 column amount in cm-atm (top-down, from radozc).
@@ -347,13 +349,13 @@ def sw_solver(p_half, temp, q_h2o, q_co2_vmr, mu0, albd, albp,
         knu = jb + 1
         if knu <= 3:
             out = _sw1s_full(
-                knu, aer, albp, swu["pdsig"], swu["psec"], swu["prmu"],
+                knu, aer, albd, albp, swu["pdsig"], swu["psec"], swu["prmu"],
                 pud, poz, pcg, pomega, ptau, pcld, pclear, None, rray, rsun)
             fdb[jb] = out["pfd"]; fub[jb] = out["pfu"]
             fcdb[jb] = out["pcd"]; fcub[jb] = out["pcu"]
         else:
             out = _swni_full(
-                knu, aer, paki, albp, pcg, pcld, pclear, swu["pdsig"],
+                knu, aer, paki, albd, albp, pcg, pcld, pclear, swu["pdsig"],
                 pomega, poz, swu["prmu"], swu["psec"], ptau, pud,
                 q_h2o, pqs, rray, rsun)
             fdb[jb] = out["pfdown"]; fub[jb] = out["pfup"]

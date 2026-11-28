@@ -4,6 +4,9 @@
 
 # ---- LaTeX manuscript (hosted separately / not in this repo) ----
 AGU_JAMES_AGUTeX_Article/
+AGU_JAMES_AGUTeX_Article.zip
+GMD_投稿/
+GMD_投稿.zip
 **/*.aux
 **/*.bbl
 **/*.blg
@@ -59,3 +62,15 @@ Thumbs.db
 *.grb
 era5_*.nc
 # (subsampled .npz/.json results used for figures ARE committed)
+
+# ---- Build products of the Fortran reference harness (build offline_ref/build_ref.sh yourself) ----
+radiation_solver/offline_ref/*.so
+radiation_solver/offline_ref/fortran/**/*.o
+radiation_solver/offline_ref/fortran/**/*.mod
+radiation_solver/offline_ref/fortran/*.mod
+
+# ---- One-off debugging scripts, run logs and before/after snapshots (kept locally, not published) ----
+experiments/**/dbg_*.py
+experiments/**/patch_pkg_tests.py
+experiments/**/results_v2/*.log
+experiments/**/*_before_*.json
