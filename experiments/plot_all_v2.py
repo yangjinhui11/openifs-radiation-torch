@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -43,7 +45,16 @@ def save(fig, name):
     for ext in ("pdf", "png"):
         fig.savefig(OUT / f"{name}.{ext}")
     plt.close(fig)
-    print("saved", OUT / f"{name}.pdf", flush=True)
+    pdf = OUT / f"{name}.pdf"
+    # A map with one filled cell per grid point is large as matplotlib writes it; ghostscript
+    # rewrites the same vector content in a fraction of the size.
+    if pdf.stat().st_size > 4e6 and shutil.which("gs"):
+        tmp = pdf.with_suffix(".gs.pdf")
+        subprocess.run(["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.5",
+                        "-dPDFSETTINGS=/printer", f"-sOutputFile={tmp}", str(pdf)], capture_output=True)
+        if tmp.exists() and tmp.stat().st_size < pdf.stat().st_size:
+            tmp.replace(pdf)
+    print("saved", pdf, flush=True)
 
 
 def logp_axis(ax, top=0.5):

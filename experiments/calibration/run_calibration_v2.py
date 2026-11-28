@@ -5,8 +5,7 @@ Usage:  python3 run_calibration_v2.py {1,2,3}
 
 The atmospheric columns come from the ERA5 state (``era5_common``), spread at
 evenly spaced indices over the daylit belt, and the ozone is passed in the
-layer units the scheme expects.  The experiment designs are those of the
-original ``gen_calibration*.py`` scripts:
+layer units the scheme expects.  The experiments:
 
   1  surface albedo only, 32 clear-sky columns, truth 0.30, start 0.10
   2  surface albedo and a column-uniform cloud fraction, 16 columns with a

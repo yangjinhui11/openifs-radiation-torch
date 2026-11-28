@@ -1,29 +1,13 @@
-# Experiment 3: Gradient Sensitivity (Paper §5–6)
+# Derivatives and sensitivity fields (paper, Section 6)
 
-Autograd gradient correctness verification (vs central finite differences)
-and global 2-D radiation sensitivity fields.
+| File | Content | Result |
+| --- | --- | --- |
+| `gen_gradient_data_v2.py` | shortwave derivatives of one column (equator, 180°E, μ₀ = 0.5) against central finite differences: convergence with the perturbation, and the temperature derivative at every fifth level | `results_v2/gradient_verification_v2.json` |
+| `gen_lw_verification_v2.py` | derivative of the OLR with respect to the surface skin temperature on eight columns from 75°N to 75°S against a central finite difference | `results_v2/lw_gradient_verification_v2.json` |
+| `gen_global_gradients_v2.py` | shortwave and longwave sensitivities on the 2,700-column subsample from one backward pass per batch, with a finite-difference check at one column | `results_v2/global_gradients_v2.npz`, `global_sw_lw_full_v2.npz`, `global_gradients_v2_summary.json` |
 
-## Files
-
-- `gen_gradient_data.py` — single-column gradient test (∂F/∂T_k, ∂F/∂μ₀) + FD convergence
-- `gradient_verification.json` — single-column results (convergence curves, vertical profiles)
-- `gen_global_gradients.py` — global 2-D sensitivity fields (∂F/∂T_sfc, ∂F/∂q_sfc, ∂F/∂μ₀)
-- `global_gradients_fd.json` — finite-difference cross-check at one column
-- `plot_gradient.py` — Figure 3: single-column gradient verification (3 panels)
-- `plot_global_gradients.py` — Figure 4: global 2-D sensitivity fields (4 panels)
-
-## Running
-
-```bash
-python gen_gradient_data.py     # single-column gradient + FD convergence
-python gen_global_gradients.py  # global 2-D fields (~7 min on A100)
-python plot_gradient.py
-python plot_global_gradients.py
-```
-
-NOTE: Both gen scripts use the autograd-compatible pure-Python computation
-path (JIT kernels disabled), as documented in paper §5.
-
-## Paper output
-
-Figure 3 (gradient correctness) and Figure 4 (global sensitivity maps).
+Each script takes the path of the ERA5 input file as its first argument
+(default `ERA5_NC_DEFAULT` in `experiments/era5_common.py`), needs a GPU and
+writes to `$RAD_OUT`. The figures are drawn by `experiments/plot_all_v2.py`
+(`fig7` for the longwave derivative, `fig8` for the shortwave, `fig9` and
+`fig10` for the maps).

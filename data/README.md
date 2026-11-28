@@ -30,4 +30,4 @@ with `t`, `lnsp`, `q`, `o3`, `cc`, `clwc`, `ciwc` on the 137 levels and `lsm`. H
 
 `experiments/era5_common.py` reads the file named in `ERA5_NC_DEFAULT`; set it to the location of your copy. The experiment scripts accept the path as their first argument where noted.
 
-The scripts `gen_data.py`, `global_sw.npz` and `era5_real.npz` described in earlier versions of this file belong to the first submission and are no longer used.
+The files `global_sw.npz` and `era5_real.npz` of the first submission are no longer used.
