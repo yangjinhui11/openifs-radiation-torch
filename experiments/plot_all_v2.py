@@ -374,7 +374,7 @@ def fig8():
     a = axes[0]
     e = np.array([c["eps"] for c in d["convergence_T"]])
     r = np.array([c["rel_err"] for c in d["convergence_T"]])
-    a.loglog(e, r, "o-", color="#1f77b4", label="$\\partial F_\\mathrm{sfc}/\\partial T_k$, mid-tropospheric level")
+    a.loglog(e, r, "o-", color="#1f77b4", label="$\\partial F_\\mathrm{sfc}/\\partial T_k$, upper-tropospheric level")
     a.loglog(e, r[list(e).index(1e-6)] * (e / 1e-6) ** -1.0, "k:", lw=0.9, label="$\\propto\\varepsilon^{-1}$")
     e = np.array([c["eps"] for c in d["convergence_mu0"]])
     r = np.array([c["rel_err"] for c in d["convergence_mu0"]])

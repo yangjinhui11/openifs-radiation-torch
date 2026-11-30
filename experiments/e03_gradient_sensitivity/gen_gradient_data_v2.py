@@ -6,7 +6,7 @@ The column is the ERA5 state at the equator on the 180 degrees E meridian
 0.5.  The derivatives of the surface downward shortwave flux with respect to
 temperature and specific humidity at every level and with respect to the solar
 zenith angle are obtained from one backward pass.  Central finite differences
-of the temperature derivative at a mid-tropospheric level and of the solar
+of the temperature derivative at an upper-tropospheric level and of the solar
 zenith-angle derivative are evaluated for perturbations from 1e-1 to 1e-7,
 and the temperature and humidity derivatives are compared at every fifth
 level.  All finite-difference evaluations are independent columns and run in
