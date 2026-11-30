@@ -16,6 +16,16 @@
  "daylit_mean_albedo_unweighted": 0.18876327936099796,
  "daylit_mean_albedo_insolation_weighted": 0.16942651354320998,
  "daylit_mean_albedo_area_insolation_weighted": 0.16295121006993724,
+ "daylit_transmittance_min": 0.12546846416225813,
+ "daylit_transmittance_max": 0.8538531853742867,
+ "daylit_albedo_min": 0.13652626735121745,
+ "daylit_albedo_max": 0.2896693896128241,
+ "absorbed_max_wm2": 284.37044925136047,
+ "absorbed_max_lat_lon": [
+  -11.375,
+  178.0
+ ],
+ "daylit_absorbed_fraction_mean": 0.1997506976567563,
  "mean_ozone_column_dobson": 303.81154448655496,
- "runtime_s": 75.00856256484985
+ "runtime_s": 550.2125265598297
 }

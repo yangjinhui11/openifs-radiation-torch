@@ -15,7 +15,8 @@ OpenIFS sources are not distributed (ECMWF OpenIFS licence).
 | `validate_lw_era5.py` | longwave routines stage by stage on two columns, RTRN1A with identical inputs, and the whole chain on eight columns and on the 2,700-column subsample | `lw_validation_era5.json` |
 | `rebuild_sw_ref.sh` | builds the shortwave reference library in the model's default configuration (`LRAYL = .TRUE.`, security constants set) | |
 | `scan_bare_literals.py` | lists real literals without kind suffix in the Fortran sources (they are 4-byte reals in the OpenIFS build) | |
-| `test_*.py` | kernel tests on random inputs; tolerances at round-off | |
+| `test_*.py` | kernel tests on random inputs; tolerances at round-off |
+| `test_lw_gradients.py` | gradients of the longwave chain: finite for every input in clear and in cloudy sky; against central finite differences of the scheme for the skin temperature and of the smooth function (transmittance evaluated as the exponential) for the air temperature and the humidity at every level; needs no reference library | | |
 
 Run, for example:
 

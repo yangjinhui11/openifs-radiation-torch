@@ -10,9 +10,10 @@ ECMWF OpenIFS 48r1 在关闭 ecRad（`LECSRAD = .FALSE.`）时运行的两个辐
 
 - 在 2,700 个 ERA5 柱的每一层上，短波通量相差不超过 2e-8 W m-2，长波通量不超过 7e-13 W m-2，晴空和有云均如此；对两个方案来说这都是舍入误差水平。
 - 单个例程在随机输入和 ERA5 柱上一致到几个 1e-13（短波，以入射通量为单位）和 2e-14（长波，相对值）。
-- 导数与中心有限差分的相对误差为 1e-11 至 1e-8（短波）和 1e-7 至 1e-6（长波）。
+- 短波导数与中心有限差分的相对误差为 1e-11 至 1e-7，长波对地表皮肤温度的导数同样如此。
+- 长波方案从一张 5001 项的表中读取每个 g 点的层吸收率，这使通量成为所有进入光学厚度的变量的阶跃函数。重写在向前计算中保留查表（因此通量与 Fortran 代码一致），在反向传播中对表所代表的函数求导；因此长波对温度、湿度、气体和云的导数精确到表的分辨率，约几个百分点（论文 2.10 节和 6.2 节）。
 
-比较程序在 `experiments/e01_bitexact_verification/`（论文表 2）。
+比较程序在 `experiments/e01_bitexact_verification/`（论文表 2）；其中的 `test_lw_gradients.py` 检查长波链对每个输入的梯度在晴空和有云时均为有限值，并与有限差分比较。
 
 ## 目录结构
 
@@ -24,7 +25,7 @@ radiation_solver/
   offline_ref/         Fortran 参考：BIND(C) 封装、构建脚本和说明
 experiments/
   run_all_v2.sh        重新生成论文的全部结果
-  plot_all_v2.py       绘制论文的 12 幅图
+  plot_all_v2.py       绘制论文的 10 幅图（并把图 9 的中位数写入结果目录）
   era5_common.py、rad_runners.py、path_config.py、plot_style.py   共用模块
   e01_bitexact_verification/   与 Fortran 例程的比较；例程测试
   e02_era5_fluxes/             ERA5 输入、通量廓线、晴空短波分布图

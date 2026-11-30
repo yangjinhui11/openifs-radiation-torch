@@ -1,6 +1,10 @@
 """Batched torch port of RRTM TAUMOL gas-optics kernels (bands 1-16).
 
 All 16 bands with full batched tensor ops. Transmission lookup via TRANS/BPADE.
+
+The transmittance lookup of the Fortran code is kept in the forward pass; its
+backward pass is the derivative of the function the table tabulates (see the end
+of ``rrtm_gasabs1a_140gp``).
 """
 from __future__ import annotations
 from pathlib import Path
@@ -19,6 +23,19 @@ def _load_common(name: str, shape: tuple) -> torch.Tensor:
     return torch.from_numpy(np.load(str(_TABLE_DIR / f"{name}.npy"))).to(torch.float64)
 
 def _trunc_int(x): return x.to(torch.int64)
+
+def _adjfac(x, thr, c, a, p):
+    """c + (x - a)**p where x > thr, and 1 elsewhere (the CO2 and N2O adjustments of RRTM).
+
+    The power is taken of a base that is replaced by one where the branch is not
+    selected, so that its derivative is finite everywhere; with the base left as
+    it is, the backward pass through the selection produces NaN (0 times the
+    derivative of a negative base to a fractional power).  The values are those
+    of the Fortran code in the selected branch, which is the only one that is used.
+    """
+    one = torch.ones_like(x)
+    base = torch.where(x > thr, x - a, one)
+    return torch.where(x > thr, c + base**p, one)
 
 def _lin(tbl, idx, frac):
     idx = idx.clamp(1, tbl.shape[0] - 1).long()
@@ -225,7 +242,7 @@ def rrtm_taumol3(tauaer, fac00, fac01, fac10, fac11,
     jp_n2o = (jp + 1).clamp(1, 59).long()
     chi_n2o = coln2o / coldry.clamp(min=1e-30)
     zratn2o = 1.0e20 * chi_n2o / chi[4, jp_n2o]
-    adjfac = torch.where(zratn2o > 1.5, 0.5 + (zratn2o - 0.5)**0.65, torch.ones_like(zratn2o))
+    adjfac = _adjfac(zratn2o, 1.5, 0.5, 0.5, 0.65)
     adjcoln2o = torch.where(zratn2o > 1.5,
         adjfac * chi[4, jp_n2o] * coldry * 1.0e-20, coln2o)
     
@@ -456,7 +473,7 @@ def rrtm_taumol6(wx, tauaer, fac00, fac01, fac10, fac11,
     # Fortran CO2 adjustment: CHI_MLS(2, K_JP) ≈ CHI_MLS(2, K_JP+1) for well-mixed CO2
     chi_co2 = colco2 / coldry.clamp(min=1e-30)              # CO2 mass fraction
     ratco2 = 1.0e20 * chi_co2 / chi_co2_ref[jp].unsqueeze(0).clamp(min=1e-30)
-    adjfac = torch.where(ratco2 > 3.0, 2.0 + (ratco2 - 2.0)**0.77, torch.ones_like(ratco2))
+    adjfac = _adjfac(ratco2, 3.0, 2.0, 2.0, 0.77)
     colco2_adj = torch.where(ratco2 > 3.0,
         adjfac * chi_co2_ref[jp].unsqueeze(0) * coldry * 1.0e-20,
         colco2)
@@ -504,7 +521,7 @@ def rrtm_taumol7(tauaer, fac00, fac01, fac10, fac11,
     jp_co2 = (jp + 1).clamp(1, 59).long()
     chi_co2 = colco2 / coldry.clamp(min=1e-30)
     zratco2 = 1.0e20 * chi_co2 / chi[2, jp_co2]
-    adjfac_lo = torch.where(zratco2 > 3.0, 3.0 + (zratco2 - 3.0)**0.79, torch.ones_like(zratco2))
+    adjfac_lo = _adjfac(zratco2, 3.0, 3.0, 3.0, 0.79)
     adjcolco2_lo = torch.where(zratco2 > 3.0,
         adjfac_lo * chi[2, jp_co2] * coldry * 1.0e-20, colco2)
     
@@ -530,7 +547,7 @@ def rrtm_taumol7(tauaer, fac00, fac01, fac10, fac11,
     P=torch.where(lo.unsqueeze(-1), P_lo, P)
     
     # ── Upper atmosphere ──
-    adjfac_up = torch.where(zratco2 > 3.0, 2.0 + (zratco2 - 2.0)**0.79, torch.ones_like(zratco2))
+    adjfac_up = _adjfac(zratco2, 3.0, 2.0, 2.0, 0.79)
     adjcolco2_up = torch.where(zratco2 > 3.0,
         adjfac_up * chi[2, jp_co2] * coldry * 1.0e-20, colco2)
     
@@ -571,7 +588,7 @@ def rrtm_taumol8(wx, tauaer, fac00, fac01, fac10, fac11,
     ac=_lin(kmc,indminor,minorfrac); ao=_lin(kmo,indminor,minorfrac)
     an=_lin(kmn,indminor,minorfrac)
     zc=colco2/coldry.clamp(min=1e-30); zr=1e20*zc/chi[2,jp.clamp(0,59).long()]
-    af=2.+(zr-2.).clamp(min=0)**0.65; adj=af*chi[2,jp.clamp(0,59).long()]*coldry*1e-20
+    af=_adjfac(zr,3.,2.,2.,0.65); adj=af*chi[2,jp.clamp(0,59).long()]*coldry*1e-20
     adj=torch.where(zr>3.,adj,colco2)
     Tl=colh2o.unsqueeze(-1)*a4+ts+tf+adj.unsqueeze(-1)*ac+colo3.unsqueeze(-1)*ao+coln2o.unsqueeze(-1)*an \
        +wx[...,2:3]*c12.view(1,1,ng)+wx[...,3:4]*c22.view(1,1,ng)+tauaer[...,7:8]
@@ -617,7 +634,7 @@ def rrtm_taumol9(tauaer, fac00, fac01, fac10, fac11,
     jp_n2o = (jp + 1).clamp(1, 59).long()
     chi_n2o = coln2o / coldry.clamp(min=1e-30)
     zratn2o = 1.0e20 * chi_n2o / chi[4, jp_n2o]
-    adjfac = torch.where(zratn2o > 1.5, 0.5 + (zratn2o - 0.5)**0.65, torch.ones_like(zratn2o))
+    adjfac = _adjfac(zratn2o, 1.5, 0.5, 0.5, 0.65)
     adjcoln2o = torch.where(zratn2o > 1.5,
         adjfac * chi[4, jp_n2o] * coldry * 1.0e-20, coln2o)
     
@@ -768,7 +785,7 @@ def rrtm_taumol13(tauaer, fac00, fac01, fac10, fac11,
     chi_co2 = colco2 / coldry.clamp(min=1e-30)
     _r4 = _lit4(3.55e-4)
     zratco2 = 1.0e20 * chi_co2 / 3.55e-4
-    adjfac_co2 = torch.where(zratco2 > 3.0, 2.0 + (zratco2 - 2.0)**0.68, torch.ones_like(zratco2))
+    adjfac_co2 = _adjfac(zratco2, 3.0, 2.0, 2.0, 0.68)
     adjcolco2 = torch.where(zratco2 > 3.0,
         adjfac_co2 * _r4 * coldry * 1.0e-20, colco2)
     
@@ -962,7 +979,15 @@ def rrtm_gasabs1a_140gp(
     rat_h2oco2, rat_h2oco2_1, rat_h2oo3, rat_h2oo3_1,
     rat_h2on2o, rat_h2on2o_1, rat_h2och4, rat_h2och4_1,
     rat_n2oco2, rat_n2oco2_1, rat_o3co2, rat_o3co2_1,
+    trans_table=True,
 ):
+    """Per-g-point optical depths and layer absorptivities of the 16 bands.
+
+    ``trans_table=False`` evaluates the absorptivity 1 - exp(-od) itself instead of
+    reading it from the table; this is not the Fortran code (it differs by up to
+    half a table step) and exists only to check the derivatives against finite
+    differences of a smooth function.
+    """
     J=140; n,nl=pavel.shape; dt=pavel.dtype; dv=pavel.device
     T=torch.zeros(n,nl,J,dtype=dt,device=dv); P=torch.zeros_like(T)
     off=[0,10,22,38,52,68,76,88,96,108,114,122,130,134,136,138,140]
@@ -1017,7 +1042,20 @@ def rrtm_gasabs1a_140gp(
     bpade=float(_load_common("bpade",()).item())
     od=secang*T.clamp(-1e10,1e10); ztf=(od/(bpade+od)).clamp(0,1)
     itr=_trunc_int(5000.*ztf+.5).clamp(0,5000)
-    patr1=1.-trans_tbl[itr]
+    # Layer absorptivity 1 - exp(-od) from the 5001-point table of RRTM (steps of 2e-4 in
+    # ztf = od/(bpade+od); the table holds exp(-bpade*ztf/(1-ztf)), which is exp(-od)).
+    # The lookup is the Fortran code and the flux is kept as it is.  A lookup has no
+    # derivative with respect to its index, and the flux is a step function of every
+    # argument that enters the optical depth (steps of up to 7e-4 in the absorptivity).
+    # The backward pass therefore uses the derivative of the tabulated function,
+    # d(1-exp(-od))/d(od) = exp(-od), with the tabulated transmittance in place of the
+    # exponential; the added term is zero in the forward pass.
+    if trans_table:
+        trans=trans_tbl[itr]
+        st=od*trans
+        patr1=1.-trans+(st-st.detach())
+    else:
+        patr1=1.-torch.exp(-od)
     return patr1, od, ztf, P
 
 __all__ = [f"rrtm_taumol{i}" for i in range(1,17)] + ["rrtm_gasabs1a_140gp"]

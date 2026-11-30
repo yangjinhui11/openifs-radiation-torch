@@ -50,6 +50,8 @@ def main():
     fd_sfc = sfc.reshape(nlat, nlon); fu_toa = toa_up.reshape(nlat, nlon); fd_toa = toa_dn.reshape(nlat, nlon)
     day = mu0 > 0.01
     albedo = np.where(day, fu_toa / np.where(day, fd_toa, 1.0), np.nan)
+    absorbed = fd_toa - fu_toa - (1.0 - SURFACE_ALBEDO) * fd_sfc          # net loss of the atmosphere
+    transmittance = np.where(day, fd_sfc / np.where(day, fd_toa, 1.0), np.nan)
     w = np.sin(np.deg2rad(e["lat_axis"]))[:, None] - np.sin(np.deg2rad(e["lat_axis"] - 0.25))[:, None]
     wd = np.broadcast_to(w, (nlat, nlon))[day]
     summary = dict(
@@ -63,6 +65,12 @@ def main():
         daylit_mean_albedo_unweighted=float(np.nanmean(albedo)),
         daylit_mean_albedo_insolation_weighted=float(toa_up[day.reshape(-1)].sum() / toa_dn[day.reshape(-1)].sum()),
         daylit_mean_albedo_area_insolation_weighted=float((fu_toa[day] * wd).sum() / (fd_toa[day] * wd).sum()),
+        daylit_transmittance_min=float(np.nanmin(transmittance)), daylit_transmittance_max=float(np.nanmax(transmittance)),
+        daylit_albedo_min=float(np.nanmin(albedo)), daylit_albedo_max=float(np.nanmax(albedo)),
+        absorbed_max_wm2=float(absorbed[day].max()),
+        absorbed_max_lat_lon=[float(e["lat_axis"][np.unravel_index(absorbed.argmax(), absorbed.shape)[0]]),
+                              float(e["lon_axis"][np.unravel_index(absorbed.argmax(), absorbed.shape)[1]])],
+        daylit_absorbed_fraction_mean=float((absorbed[day] * wd).sum() / (fd_toa[day] * wd).sum()),
         mean_ozone_column_dobson=float(o3_column_dobson(e["O3"], e["p_half"]).mean()),
         runtime_s=float(time.time() - t0))
     OUT_DIR.mkdir(parents=True, exist_ok=True)

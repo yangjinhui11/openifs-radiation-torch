@@ -51,6 +51,39 @@ def _t2i(t):
 # vectorize across nlon and loop sequentially across layers (the Z_RAT1/
 # Z_RAT2 carry-over makes the layer axis sequential).
 # =====================================================================
+def _ratio_or_zero(num, den, eps=1e-30):
+    """``num/den`` where ``|den|`` exceeds ``eps`` and zero elsewhere, as the Fortran
+    IF blocks compute it.  The denominator is replaced by one where the ratio is
+    not taken, so that the division itself never sees a zero and the backward pass
+    stays finite."""
+    ok = den.abs() > eps
+    return torch.where(ok, num / torch.where(ok, den, torch.ones_like(den)), torch.zeros_like(num))
+
+
+class _Columns:
+    """Level-indexed columns of one overlap quantity, (nlon,) per level.
+
+    ``o[:, i]`` reads column ``i`` and ``o[:, i] = t`` replaces it by a new
+    tensor, so that the layer loops below never write into a tensor that the
+    automatic differentiation needs for the backward pass; ``stack`` joins the
+    columns into the (nlon, nlev+1) array of the caller.
+    """
+    def __init__(self, nlon, nlev1, dt, dev):
+        self.cols = [torch.zeros(nlon, dtype=dt, device=dev) for _ in range(nlev1)]
+        self.nlon, self.dt, self.dev = nlon, dt, dev
+
+    def __getitem__(self, key):
+        return self.cols[key[1]]
+
+    def __setitem__(self, key, value):
+        if not torch.is_tensor(value):
+            value = torch.full((self.nlon,), float(value), dtype=self.dt, device=self.dev)
+        self.cols[key[1]] = value
+
+    def stack(self):
+        return torch.stack(self.cols, dim=1)
+
+
 def _compute_overlap(icldlyr, cldfrac):
     """Precompute the maximum/random overlap switching fractions.
 
@@ -71,7 +104,7 @@ def _compute_overlap(icldlyr, cldfrac):
     nlon, nlev = icldlyr.shape
     dt = cldfrac.dtype
     dev = cldfrac.device
-    z = lambda: torch.zeros(nlon, nlev + 1, dtype=dt, device=dev)
+    z = lambda: _Columns(nlon, nlev + 1, dt, dev)
 
     out = {
         "istcld": z(), "facclr1": z(), "facclr2": z(),
@@ -116,9 +149,7 @@ def _compute_overlap(icldlyr, cldfrac):
         facclr1_ge_else = torch.where(
             ge_else_a, rat2,
             torch.where(ge_else_b,
-                        torch.where((cf_jlm1 - cf_jl).abs() > 1e-30,
-                                    (cf_jlp1 - cf_jl) / (cf_jlm1 - cf_jl),
-                                    torch.zeros_like(cf_jlp1)),
+                        _ratio_or_zero(cf_jlp1 - cf_jl, cf_jlm1 - cf_jl),
                         torch.where(ge_else_c, rat2, torch.zeros_like(cf_jlp1))))
         facclr2_ge_else = torch.where(
             ge_else_a,
@@ -146,9 +177,7 @@ def _compute_overlap(icldlyr, cldfrac):
         faccld1_lt_else = torch.where(
             lt_else_a, rat1,
             torch.where(lt_else_b,
-                        torch.where((cf_jl - fmin_lt).abs() > 1e-30,
-                                    (cf_jl - cf_jlp1) / (cf_jl - fmin_lt),
-                                    torch.zeros_like(cf_jlp1)),
+                        _ratio_or_zero(cf_jl - cf_jlp1, cf_jl - fmin_lt),
                         torch.zeros_like(cf_jlp1)))
         faccld2_lt_else = torch.where(
             lt_else_a,
@@ -237,9 +266,7 @@ def _compute_overlap(icldlyr, cldfrac):
         facclr1d_ge_else = torch.where(
             ge_else_a, rat2,
             torch.where(ge_else_b,
-                        torch.where((cf_jlp1 - cf_jl).abs() > 1e-30,
-                                    (cf_jlm1 - cf_jl) / (cf_jlp1 - cf_jl),
-                                    torch.zeros_like(cf_jlm1)),
+                        _ratio_or_zero(cf_jlm1 - cf_jl, cf_jlp1 - cf_jl),
                         torch.where(ge_else_c, rat2, torch.zeros_like(cf_jlm1))))
         facclr2d_ge_else = torch.where(
             ge_else_a,
@@ -265,9 +292,7 @@ def _compute_overlap(icldlyr, cldfrac):
         faccld1d_lt_else = torch.where(
             lt_else_a, rat1,
             torch.where(lt_else_b,
-                        torch.where((cf_jl - fmin_lt).abs() > 1e-30,
-                                    (cf_jl - cf_jlm1) / (cf_jl - fmin_lt),
-                                    torch.zeros_like(cf_jlm1)),
+                        _ratio_or_zero(cf_jl - cf_jlm1, cf_jl - fmin_lt),
                         torch.zeros_like(cf_jlm1)))
         faccld2d_lt_else = torch.where(
             lt_else_a,
@@ -327,7 +352,7 @@ def _compute_overlap(icldlyr, cldfrac):
     cldy0 = icl[:, 0]
     out["istcldd"][:, 0] = torch.where(cldy0, torch.zeros(nlon, dtype=dt, device=dev),
                                        out["istcldd"][:, 0])
-    return out
+    return {k: v.stack() for k, v in out.items()}
 
 
 def rrtm_rtrn1a_140gp(

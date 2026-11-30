@@ -2,14 +2,17 @@
 """Clear-sky and cloudy-sky shortwave and longwave fluxes on ERA5 columns.
 
 Drives both radiation schemes with the ERA5 cloud fields (fraction, liquid and
-ice water content) on a subsample of the regular grid (60 x 45 = 2 700 columns,
-about 3 degrees by 8 degrees).  The cloud optical properties are those of the
-scheme itself: the Slingo (1989) and Fu (1996) shortwave parameterizations and
-the Lindner and Li (2000) and Fu et al. (1998) longwave parameterizations, with
-effective sizes from Martin et al. (1994) and Sun and Rikus (1999).
+ice water content).  By default every column of the regular grid is used
+(720 x 360 = 259 200 columns of 0.25 by 1 degree); ``CRE_LAT_STEP`` and
+``CRE_LON_STEP`` select a subsample (12 and 8 give the 60 x 45 = 2 700
+columns of about 3 by 8 degrees used for the comparisons with the Fortran
+code).  The cloud optical properties are those of the scheme itself: the
+Slingo (1989) and Fu (1996) shortwave parameterizations and the Lindner and
+Li (2000) and Fu et al. (1998) longwave parameterizations, with effective
+sizes from Martin et al. (1994) and Sun and Rikus (1999).
 
-Outputs are the two-dimensional maps used for the longwave maps (Figure 4) and
-the cloud radiative effect (Figure 5).  All effects are cloudy minus clear
+Outputs are the two-dimensional maps used for the longwave maps (Figure 4)
+and the cloud radiative effect (Figure 5).  All effects are cloudy minus clear
 fluxes with downward fluxes counted positive, so that at the top of the
 atmosphere the net cloud radiative effect is the sum of its shortwave and
 longwave components.
@@ -36,8 +39,8 @@ from rad_runners import combine_cloud_sw_optics, run_lw, run_sw  # noqa: E402
 from openifs_radiation.radlsw_cloud_lw_optics import cloud_lw_optical_thickness  # noqa: E402
 from openifs_radiation.radlsw_sw_cloud_optics import sw_cloud_optical_properties  # noqa: E402
 
-LAT_STEP, LON_STEP = 12, 8           # 60 x 45 columns on the 0.25 x 1 degree grid
-BATCH = int(os.environ.get("CRE_BATCH", "450"))
+LAT_STEP, LON_STEP = int(os.environ.get("CRE_LAT_STEP", "1")), int(os.environ.get("CRE_LON_STEP", "1"))
+BATCH = int(os.environ.get("CRE_BATCH", "16384"))
 REPSC = 1e-12                        # cloud-fraction threshold of radlsw.F90
 
 
@@ -106,14 +109,20 @@ def main():
     m2 = lambda a: a.reshape(len(li), len(lj))
     w = np.cos(np.deg2rad(e["lat"]))                      # area weights of the subsampled columns
     wmean = lambda a: float(np.nansum(np.asarray(a) * w) / np.nansum(w * ~np.isnan(np.asarray(a))))
+    sunlit = e["mu0"] > 0.01
+    wmean_sunlit = lambda a: float((np.asarray(a)[sunlit] * w[sunlit]).sum() / w[sunlit].sum())
     sw_cre_sfc = o["sw_cld_sfc"] - o["sw_clr_sfc"]
     sw_cre_toa = -(o["sw_cld_toa_up"] - o["sw_clr_toa_up"])        # more reflection = less net downward
     lw_cre_toa = -(o["lw_cld_olr"] - o["lw_clr_olr"])               # less emission to space = more net downward
     lw_cre_sfc = o["lw_cld_sfc"] - o["lw_clr_sfc"]
     net_cre_toa = sw_cre_toa + lw_cre_toa
+    # shortwave effects: the means over all columns count the night columns, where the fluxes are zero
     summary = dict(
-        ncol=int(ncol), grid=f"{len(li)}x{len(lj)} subsample, {LAT_STEP*0.25:g} deg lat x {LON_STEP:g} deg lon",
+        ncol=int(ncol), grid=f"{len(li)}x{len(lj)} points, {LAT_STEP*0.25:g} deg lat x {LON_STEP:g} deg lon",
+        n_sunlit=int(sunlit.sum()),
         sw_cre_sfc_mean=wmean(sw_cre_sfc), sw_cre_toa_mean=wmean(sw_cre_toa),
+        sw_cre_sfc_mean_sunlit=wmean_sunlit(sw_cre_sfc), sw_cre_toa_mean_sunlit=wmean_sunlit(sw_cre_toa),
+        sw_cre_sfc_min_sunlit=float(sw_cre_sfc[sunlit].min()), sw_cre_sfc_max_sunlit=float(sw_cre_sfc[sunlit].max()),
         lw_cre_toa_mean=wmean(lw_cre_toa), lw_cre_sfc_mean=wmean(lw_cre_sfc),
         net_cre_toa_mean=wmean(net_cre_toa),
         lw_cre_toa_min=float(lw_cre_toa.min()), lw_cre_toa_max=float(lw_cre_toa.max()),

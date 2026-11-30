@@ -16,6 +16,7 @@ from ..radlsw_inputs import RadLSWInputs
 def rrtm_rrtm_140gp(
     inputs: RadLSWInputs,
     novlp: int = 1,
+    trans_table: bool = True,
 ) -> dict:
     """Full LW radiation step: inputs → fluxes.
 
@@ -25,6 +26,10 @@ def rrtm_rrtm_140gp(
         Upward state from ``assemble_radlsw_inputs`` (top-down).
     novlp : int
         Cloud overlap scheme (1 = max-random, production default).
+    trans_table : bool
+        Read the layer absorptivity from the table of the Fortran code (True, the
+        default) or evaluate 1 - exp(-od) (False; for checks of the derivatives,
+        see ``rrtm_gasabs1a_140gp``).
 
     Returns
     -------
@@ -64,6 +69,7 @@ def rrtm_rrtm_140gp(
         scoef["rat_h2och4"], scoef["rat_h2och4_1"],
         scoef["rat_n2oco2"], scoef["rat_n2oco2_1"],
         scoef["rat_o3co2"], scoef["rat_o3co2_1"],
+        trans_table=trans_table,
     )
 
     # ---- 4. Cloud detection ----

@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """Global shortwave and longwave radiative sensitivities on ERA5 columns.
 
-Computes, for a 60 x 45 subsample of the ERA5 state (about 3 x 8 degrees),
-the surface downward shortwave flux, the outgoing longwave radiation and
-their first derivatives with respect to the surface-level temperature, the
-surface-level specific humidity and the cosine of the solar zenith angle
-(shortwave) and to the surface skin temperature (longwave).  The derivatives
-come from one backward pass per batch.  An independent central
-finite-difference cross-check is made at one daylit column.
+Computes, by default for every column of the ERA5 state (720 x 360 = 259 200
+columns of 0.25 by 1 degree; ``GRAD_LAT_STEP`` and ``GRAD_LON_STEP`` select a
+subsample), the surface downward shortwave flux, the outgoing longwave
+radiation, the column water vapour and the first derivatives of the two fluxes
+with respect to the surface-level temperature, the surface-level specific
+humidity and the cosine of the solar zenith angle (shortwave) and to the
+surface skin temperature (longwave).  The derivatives come from one backward
+pass per batch of columns.  An independent central finite-difference
+cross-check is made at one daylit column.
 
-Shortwave sensitivities are defined on the daylit columns only; night columns
-are left as NaN.  Outputs (``$RAD_OUT``): ``global_gradients_v2.npz``
-(shortwave maps) and ``global_sw_lw_full_v2.npz`` (shortwave and longwave
-maps), plus ``global_gradients_v2_summary.json``.
+Shortwave quantities are defined on the daylit columns only; night columns are
+left as NaN.  Output (``$RAD_OUT``): ``global_gradients_v2.npz`` (maps) and
+``global_gradients_v2_summary.json``.
 """
 from __future__ import annotations
 
@@ -38,8 +39,8 @@ from openifs_radiation.classic_sw.driver import sw_solver  # noqa: E402
 from openifs_radiation.rrtm_lw.driver import rrtm_rrtm_140gp  # noqa: E402
 from openifs_radiation.rrtm_lw.ecrt import RadLSWInputs  # noqa: E402
 
-LAT_STEP, LON_STEP = 12, 8
-BATCH = int(os.environ.get("GRAD_BATCH", "270"))
+LAT_STEP, LON_STEP = int(os.environ.get("GRAD_LAT_STEP", "1")), int(os.environ.get("GRAD_LON_STEP", "1"))
+BATCH = int(os.environ.get("GRAD_BATCH", "4096"))
 FD_COLUMN = (-22.0, 180.0)          # daylit column used for the finite-difference check
 
 
@@ -123,13 +124,19 @@ def main():
     dev, dt = os.environ.get("RAD_DEVICE", "cuda"), torch.float64
     nlat, nlon = 720, 360
     li, lj = np.arange(0, nlat, LAT_STEP), np.arange(0, nlon, LON_STEP)
-    e = load_era5(nc_path, i_lat=np.repeat(li, len(lj)), i_lon=np.tile(lj, len(li)), with_clouds=False)
+    if len(li) == nlat and len(lj) == nlon:
+        e = load_era5(nc_path, with_clouds=False)                 # every column, latitude-major
+    else:
+        e = load_era5(nc_path, i_lat=np.repeat(li, len(lj)), i_lon=np.tile(lj, len(li)), with_clouds=False)
     poz = o3_cm_atm(e["O3"], e["p_half"])
     ncol = e["ncol"]
     print(f"{ncol} columns ({len(li)}x{len(lj)}), loaded in {time.time()-t0:.0f}s", flush=True)
+    t1 = time.time()                                  # the gradients are timed without the loading of the input
 
-    keys = ("sw_sfc", "lw_olr", "grad_T", "grad_Q", "grad_mu0", "lw_grad_Ts")
+    keys = ("sw_sfc", "lw_olr", "grad_T", "grad_Q", "grad_mu0", "lw_grad_Ts", "pw", "q_sfc")
     res = {k: np.full(ncol, np.nan) for k in keys}
+    res["pw"][...] = (e["Q"] * e["dp"] / 9.80665).sum(axis=1)          # column water vapour (kg m-2)
+    res["q_sfc"][...] = e["Q"][:, -1]
     for i0 in range(0, ncol, BATCH):
         sl = slice(i0, min(i0 + BATCH, ncol))
         f, (T, Q, M) = sw_batch(e, sl, poz[sl], dt, dev)
@@ -141,7 +148,7 @@ def main():
         o.sum().backward()
         res["lw_olr"][sl] = o.detach().cpu().numpy(); res["lw_grad_Ts"][sl] = ts.grad.cpu().numpy()
         print(f"  {min(i0+BATCH, ncol)}/{ncol}  {time.time()-t0:.0f}s", flush=True)
-    t_grad = time.time() - t0
+    t_grad = time.time() - t1
 
     night = e["mu0"] <= MU0_FLOOR
     for k in ("sw_sfc", "grad_T", "grad_Q", "grad_mu0"):
@@ -159,16 +166,14 @@ def main():
     m2 = lambda a: a.reshape(shape)
     lats, lons = e["lat_axis"][li], e["lon_axis"][lj]
     out = Path(os.environ.get("RAD_OUT", _HERE)); out.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(out / "global_gradients_v2.npz", lats=lats, lons=lons, mu0=m2(e["mu0"]), fd_sfc=m2(res["sw_sfc"]),
-                        grad_T=m2(res["grad_T"]), grad_Q=m2(res["grad_Q"]), grad_mu0=m2(res["grad_mu0"]))
-    np.savez_compressed(out / "global_sw_lw_full_v2.npz", lats=lats, lons=lons, mu0=m2(e["mu0"]),
-                        sw_sfc=m2(res["sw_sfc"]), lw_olr=m2(res["lw_olr"]), sw_grad_q=m2(res["grad_Q"]),
-                        lw_grad_Ts=m2(res["lw_grad_Ts"]), sw_grad_mu0=m2(res["grad_mu0"]), sw_grad_T=m2(res["grad_T"]))
+    np.savez_compressed(out / "global_gradients_v2.npz", lats=lats, lons=lons, mu0=m2(e["mu0"]),
+                        **{k: m2(v) for k, v in res.items()})
     day = ~night
     w = np.cos(np.deg2rad(e["lat"]))
     stats = lambda a, msk=day: dict(min=float(np.nanmin(a[msk])), max=float(np.nanmax(a[msk])),
-                                    mean=float(np.sum(a[msk] * w[msk]) / np.sum(w[msk])))
-    summary = dict(ncol=int(ncol), grid=f"{len(li)}x{len(lj)}", lat_step_deg=LAT_STEP * 0.25, lon_step_deg=LON_STEP,
+                                    mean=float(np.sum(a[msk] * w[msk]) / np.sum(w[msk])), n=int(msk.sum()))
+    summary = dict(ncol=int(ncol), grid=f"{len(li)}x{len(lj)} points, {LAT_STEP * 0.25:g} deg lat x {LON_STEP:g} deg lon",
+                   batch=BATCH,
                    mu0=[float(e["mu0"].min()), float(e["mu0"].max())], daylit_fraction=float(day.mean()),
                    sw_sfc=stats(res["sw_sfc"]), lw_olr=stats(res["lw_olr"], np.ones(ncol, bool)),
                    grad_mu0=stats(res["grad_mu0"]), grad_Q=stats(res["grad_Q"]), grad_T=stats(res["grad_T"]),
@@ -176,7 +181,7 @@ def main():
                    lw_grad_Ts_night=stats(res["lw_grad_Ts"], night),
                    fd_check=dict(lat=float(e["lat"][c]), lon=float(e["lon"][c]), mu0=float(e["mu0"][c]), fd=fd,
                                  autograd=ag, rel_err=rel),
-                   time_gradients_s=t_grad, runtime_s=time.time() - t0)
+                   time_gradients_s=t_grad, time_load_s=t1 - t0, runtime_s=time.time() - t0)
     (out / "global_gradients_v2_summary.json").write_text(json.dumps(summary, indent=1))
     print(json.dumps(summary, indent=1), flush=True)
 

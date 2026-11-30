@@ -10,9 +10,10 @@ Compared with the unmodified OpenIFS 48r1 routines, called through a shared libr
 
 - Shortwave fluxes agree to within 2e-8 W m-2 and longwave fluxes to within 7e-13 W m-2 at every level of 2,700 ERA5 columns, in clear sky and with ERA5 clouds; that is round-off for both schemes.
 - The single routines agree to within a few 1e-13 (shortwave, in units of the incident flux) and 2e-14 (longwave, relative), on random inputs and on ERA5 columns.
-- The derivatives agree with central finite differences to relative errors of 1e-11 to 1e-8 (shortwave) and 1e-7 to 1e-6 (longwave).
+- The shortwave derivatives agree with central finite differences to relative errors of 1e-11 to 1e-7, and so does the longwave derivative with respect to the surface skin temperature.
+- The longwave scheme reads the layer absorptivity of every g-point from a table with 5001 entries, which makes its flux a step function of every argument that enters an optical depth. The reformulation keeps the table in the forward pass, so that its fluxes are those of the Fortran code, and differentiates in the backward pass the function that the table tabulates; the longwave derivatives with respect to temperature, humidity, gases and cloud properties are therefore exact to the resolution of the table, a few per cent (Sections 2.10 and 6.2 of the paper).
 
-The comparisons are in `experiments/e01_bitexact_verification/` (Table 2 of the paper).
+The comparisons are in `experiments/e01_bitexact_verification/` (Table 2 of the paper); `test_lw_gradients.py` there checks that the gradients of the longwave chain are finite for every input, in clear and in cloudy sky, and compares them with finite differences.
 
 ## Repository structure
 
@@ -24,7 +25,7 @@ radiation_solver/
   offline_ref/         Fortran reference: BIND(C) wrappers, build script and README
 experiments/
   run_all_v2.sh        regenerates every result of the paper
-  plot_all_v2.py       draws the twelve manuscript figures
+  plot_all_v2.py       draws the ten manuscript figures (and writes the medians of Figure 9 to the result directory)
   era5_common.py, rad_runners.py, path_config.py, plot_style.py   shared helpers
   e01_bitexact_verification/   comparisons with the Fortran routines; kernel tests
   e02_era5_fluxes/             ERA5 input, flux profiles, clear-sky shortwave maps
