@@ -16,7 +16,8 @@ OpenIFS sources are not distributed (ECMWF OpenIFS licence).
 | `rebuild_sw_ref.sh` | builds the shortwave reference library in the model's default configuration (`LRAYL = .TRUE.`, security constants set) | |
 | `scan_bare_literals.py` | lists real literals without kind suffix in the Fortran sources (they are 4-byte reals in the OpenIFS build) | |
 | `test_*.py` | kernel tests on random inputs; tolerances at round-off |
-| `test_lw_gradients.py` | gradients of the longwave chain: finite for every input in clear and in cloudy sky; against central finite differences of the scheme for the skin temperature and of the smooth function (transmittance evaluated as the exponential) for the air temperature and the humidity at every level; needs no reference library | | |
+| `test_lw_gradients.py` | gradients of the longwave chain: finite for every input in clear and in cloudy sky; against central finite differences of the scheme for the skin temperature and of the smooth function (transmittance evaluated as the exponential) for the air temperature and the humidity at every level; needs no reference library |
+| `test_radina_driver.py` | the radiation interface `radina` (`radina.py`: half-level temperature, curvature-corrected zenith angle, in-cloud condensate and security limits of `radina.F90` and `radlsw.F90`, CO2 as mass mixing ratio) against the formulas of the Fortran interface and against the two schemes run through the shared runners of the experiments; gradients of the interface finite; needs no reference library | |
 
 Run, for example:
 

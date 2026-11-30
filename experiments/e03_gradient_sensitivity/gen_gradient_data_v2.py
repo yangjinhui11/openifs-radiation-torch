@@ -33,7 +33,7 @@ from path_config import setup_paths  # noqa: E402
 setup_paths()
 from era5_common import ERA5_NC_DEFAULT, load_era5, o3_cm_atm, o3_column_dobson  # noqa: E402
 from rad_runners import (AEROSOL_OD, CLEAR_CLOUD_FRACTION, CLEAR_CLOUD_G, CLEAR_CLOUD_OMEGA, CLEAR_CLOUD_TAU,  # noqa: E402
-                         CO2_VMR, SURFACE_ALBEDO)
+                         CO2_MMR, SURFACE_ALBEDO, solar_angle_model_torch)
 from openifs_radiation.classic_sw.driver import sw_solver  # noqa: E402
 
 MU0 = 0.5
@@ -55,11 +55,14 @@ def main():
     to = lambda a: a if torch.is_tensor(a) else torch.from_numpy(np.ascontiguousarray(a)).to(dt).to(dev)
 
     def run(T, Q, mu):
-        """Surface downward flux for a batch of columns (numpy in, numpy out)."""
+        """Surface downward flux for a batch of columns (numpy in, numpy out); ``mu`` is the
+        geometric cosine of the zenith angle, which the scheme sees corrected for the Earth's
+        curvature, with the insolation kept at the geometric value (as the model does)."""
         n = T.shape[0]
+        zamu0, scale = solar_angle_model_torch(to(mu))
         out = sw_solver(
             p_half=to(np.repeat(e["p_half"], n, axis=0)), temp=to(T), q_h2o=to(Q),
-            q_co2_vmr=torch.full((n, nlev), CO2_VMR, dtype=dt, device=dev), mu0=to(mu),
+            q_co2_vmr=torch.full((n, nlev), CO2_MMR, dtype=dt, device=dev), mu0=zamu0,
             albd=torch.full((n, 6), SURFACE_ALBEDO, dtype=dt, device=dev),
             albp=torch.full((n, 6), SURFACE_ALBEDO, dtype=dt, device=dev),
             pcldsw=torch.full((n, nlev), CLEAR_CLOUD_FRACTION, dtype=dt, device=dev),
@@ -68,7 +71,7 @@ def main():
             pomega=torch.full((n, 6, nlev), CLEAR_CLOUD_OMEGA, dtype=dt, device=dev),
             ptau=torch.full((n, 6, nlev), CLEAR_CLOUD_TAU, dtype=dt, device=dev),
             pqs=to(np.repeat(qs1[None], n, axis=0)))
-        return out, out["fd_total"][:, -1]
+        return out, out["fd_total"][:, -1] * scale
 
     T = to(T1[None]).requires_grad_(True); Q = to(Q1[None]).requires_grad_(True)
     M = torch.tensor([MU0], dtype=dt, device=dev, requires_grad=True)

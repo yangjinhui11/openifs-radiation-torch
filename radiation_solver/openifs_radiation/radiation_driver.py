@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from .radheatn import RadHeatState, RadHeatOutput, radheatn
 
 _RII0 = 1361.0
-_RRAE = 0.637
+_RRAE = 1.277e-3   # surdi.F90: scale height over Earth radius (curvature of the zenith angle)
 _RSIGMA = 5.670374e-8
 
 

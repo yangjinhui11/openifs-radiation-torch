@@ -34,7 +34,7 @@ from path_config import setup_paths  # noqa: E402
 setup_paths()
 from era5_common import ERA5_NC_DEFAULT, load_era5, o3_cm_atm  # noqa: E402
 from rad_runners import (AEROSOL_OD, CH4_MMR, CLEAR_CLOUD_FRACTION, CLEAR_CLOUD_G, CLEAR_CLOUD_OMEGA,  # noqa: E402
-                         CLEAR_CLOUD_TAU, CO2_MMR, CO2_VMR, N2O_MMR, SURFACE_ALBEDO, MU0_FLOOR)
+                         CLEAR_CLOUD_TAU, CO2_MMR, N2O_MMR, SURFACE_ALBEDO, MU0_FLOOR, solar_angle_model_torch)
 from openifs_radiation.classic_sw.driver import sw_solver  # noqa: E402
 from openifs_radiation.rrtm_lw.driver import rrtm_rrtm_140gp  # noqa: E402
 from openifs_radiation.rrtm_lw.ecrt import RadLSWInputs  # noqa: E402
@@ -49,15 +49,19 @@ def to(a, dt, dev):
 
 
 def sw_batch(e, sl, poz, dt, dev, grad=True, mu0=None):
-    """Surface SW flux and its derivatives (surface level of T and q, and mu0)."""
+    """Surface SW flux and its derivatives with respect to the geometric cosine of the
+    zenith angle and to temperature and humidity at the surface level.  The scheme runs
+    with the curvature-corrected angle and the flux keeps the geometric insolation, as the
+    model's interface does (``solar_angle_model_torch``)."""
     n, k = e["T"][sl].shape
-    mu = np.clip(e["mu0"][sl] if mu0 is None else mu0, MU0_FLOOR, 1.0)
+    mu = e["mu0"][sl] if mu0 is None else np.asarray(mu0)
     T = to(e["T"][sl], dt, dev); Q = to(e["Q"][sl], dt, dev); M = to(mu, dt, dev)
     if grad:
         T.requires_grad_(True); Q.requires_grad_(True); M.requires_grad_(True)
+    zamu0, scale = solar_angle_model_torch(M)
     out = sw_solver(
         p_half=to(e["p_half"][sl], dt, dev), temp=T, q_h2o=Q,
-        q_co2_vmr=torch.full((n, k), CO2_VMR, dtype=dt, device=dev), mu0=M,
+        q_co2_vmr=torch.full((n, k), CO2_MMR, dtype=dt, device=dev), mu0=zamu0,
         albd=torch.full((n, 6), SURFACE_ALBEDO, dtype=dt, device=dev),
         albp=torch.full((n, 6), SURFACE_ALBEDO, dtype=dt, device=dev),
         pcldsw=torch.full((n, k), CLEAR_CLOUD_FRACTION, dtype=dt, device=dev),
@@ -66,7 +70,7 @@ def sw_batch(e, sl, poz, dt, dev, grad=True, mu0=None):
         pomega=torch.full((n, 6, k), CLEAR_CLOUD_OMEGA, dtype=dt, device=dev),
         ptau=torch.full((n, 6, k), CLEAR_CLOUD_TAU, dtype=dt, device=dev),
         pqs=to(e["QS"][sl], dt, dev))
-    return out["fd_total"][:, -1], (T, Q, M)
+    return out["fd_total"][:, -1] * scale, (T, Q, M)
 
 
 def lw_batch(e, sl, dt, dev, grad=True, ts=None):

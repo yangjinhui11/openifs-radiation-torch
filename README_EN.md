@@ -11,9 +11,9 @@ Compared with the unmodified OpenIFS 48r1 routines, called through a shared libr
 - Shortwave fluxes agree to within 2e-8 W m-2 and longwave fluxes to within 7e-13 W m-2 at every level of 2,700 ERA5 columns, in clear sky and with ERA5 clouds; that is round-off for both schemes.
 - The single routines agree to within a few 1e-13 (shortwave, in units of the incident flux) and 2e-14 (longwave, relative), on random inputs and on ERA5 columns.
 - The shortwave derivatives agree with central finite differences to relative errors of 1e-11 to 1e-7, and so does the longwave derivative with respect to the surface skin temperature.
-- The longwave scheme reads the layer absorptivity of every g-point from a table with 5001 entries, which makes its flux a step function of every argument that enters an optical depth. The reformulation keeps the table in the forward pass, so that its fluxes are those of the Fortran code, and differentiates in the backward pass the function that the table tabulates; the longwave derivatives with respect to temperature, humidity, gases and cloud properties are therefore exact to the resolution of the table, a few per cent (Sections 2.10 and 6.2 of the paper).
+- The longwave scheme reads the layer absorptivity of every g-point from a table with 5001 entries, which makes its flux a step function of every argument that enters an optical depth. The reformulation keeps the table in the forward pass, so that its fluxes are those of the Fortran code, and differentiates in the backward pass the function that the table tabulates; the longwave derivatives with respect to temperature, humidity, gases and cloud properties are therefore exact to the resolution of the table, a few per cent (Sections 2.9 and 6.2 of the paper).
 
-The comparisons are in `experiments/e01_bitexact_verification/` (Table 2 of the paper); `test_lw_gradients.py` there checks that the gradients of the longwave chain are finite for every input, in clear and in cloudy sky, and compares them with finite differences.
+The comparisons are in `experiments/e01_bitexact_verification/` (Table 2 of the paper); `test_lw_gradients.py` there checks that the gradients of the longwave chain are finite for every input, in clear and in cloudy sky, and compares them with finite differences. `test_radina_driver.py` there checks `radina.py`, the model's radiation interface, against the formulas of the Fortran interface (zenith angle, CO2 unit, in-cloud condensate, half-level temperature) and against the two schemes run separately.
 
 ## Repository structure
 
@@ -22,6 +22,7 @@ radiation_solver/
   openifs_radiation/
     classic_sw/        shortwave: SWU, SWTT, SWTT1, SWUVO3, SWDE, SWCLR, SWR, SW1S, SWNI
     rrtm_lw/           longwave: ECRT, SETCOEF, GASABS (16 bands), RTRN1A; tables
+    radina.py          the model's radiation interface (radina.F90 and the input preparation of radlsw.F90): prepares the inputs of both schemes and returns the fluxes in the convention of the model
   offline_ref/         Fortran reference: BIND(C) wrappers, build script and README
 experiments/
   run_all_v2.sh        regenerates every result of the paper

@@ -24,12 +24,13 @@ from path_config import setup_paths  # noqa: E402
 setup_paths()
 from offline_ref.sw_ref import SwRef  # noqa: E402
 from era5_common import ERA5_NC_DEFAULT, load_era5, o3_cm_atm  # noqa: E402
-from rad_runners import AEROSOL_OD, CLEAR_CLOUD_FRACTION, CLEAR_CLOUD_G, CLEAR_CLOUD_OMEGA, CLEAR_CLOUD_TAU, run_sw  # noqa: E402
+from rad_runners import (AEROSOL_OD, CLEAR_CLOUD_FRACTION, CLEAR_CLOUD_G, CLEAR_CLOUD_OMEGA, CLEAR_CLOUD_TAU, CO2_MMR,  # noqa: E402
+                         run_sw, solar_angle_model)
 from openifs_radiation.classic_sw.driver import _get, _load, _swu  # noqa: E402
 from openifs_radiation.classic_sw.sw1s import sw1s  # noqa: E402
 from openifs_radiation.classic_sw.swni import swni  # noqa: E402
 
-PSCT, CO2, ALBEDO = 1361.0, 348e-6, 0.15
+PSCT, CO2, ALBEDO = 1361.0, CO2_MMR, 0.15     # CO2 as radlsw.F90 passes it (kg/kg)
 COLUMNS = [("60N", 600), ("45N", 540), ("EQ", 360), ("60S", 120)]     # latitude indices at 0.25 deg, 180.5 E
 
 
@@ -44,9 +45,10 @@ def main():
     to = lambda a: torch.from_numpy(np.ascontiguousarray(a)).to(dt).to(dev)
     cpu = lambda t: t.detach().cpu().numpy()
     poz = o3_cm_atm(e["O3"], e["p_half"])
-    mu = np.clip(e["mu0"], 0.01, 1.0)
+    mu = e["mu0"]                                   # geometric cosine of the zenith angle
+    zamu0, _ = solar_angle_model(mu)                # what the scheme receives, as the model's interface prepares it
     p_half, p_full, T, Q = (to(e[k]) for k in ("p_half", "p_full", "T", "Q"))
-    co2, prmu = torch.full((nlon, nlev), CO2, dtype=dt, device=dev), to(mu)
+    co2, prmu = torch.full((nlon, nlev), CO2, dtype=dt, device=dev), to(zamu0)
     # one albedo for diffuse and parallel radiation, as in all experiments of the paper
     palbd, palbp = torch.full((nlon, 6), ALBEDO, dtype=dt, device=dev), torch.full((nlon, 6), ALBEDO, dtype=dt, device=dev)
     alb = np.full((nlon, 6), ALBEDO)

@@ -6,26 +6,26 @@
  "co2_vmr": 0.000348,
  "surface_albedo": 0.15,
  "aerosol_od": 1e-05,
- "max_surface_down_wm2": 1096.2259554463715,
+ "max_surface_down_wm2": 1094.181086710942,
  "max_surface_down_lat_lon": [
   -30.375,
   189.0
  ],
  "toa_insolation_max_wm2": 1360.9956411607184,
  "daylit_fraction_of_columns": 0.49519675925925927,
- "daylit_mean_albedo_unweighted": 0.18876327936099796,
- "daylit_mean_albedo_insolation_weighted": 0.16942651354320998,
- "daylit_mean_albedo_area_insolation_weighted": 0.16295121006993724,
- "daylit_transmittance_min": 0.12546846416225813,
- "daylit_transmittance_max": 0.8538531853742867,
- "daylit_albedo_min": 0.13652626735121745,
- "daylit_albedo_max": 0.2896693896128241,
- "absorbed_max_wm2": 284.37044925136047,
+ "daylit_mean_albedo_unweighted": 0.18869830026931783,
+ "daylit_mean_albedo_insolation_weighted": 0.16898188671968256,
+ "daylit_mean_albedo_area_insolation_weighted": 0.16254633610953104,
+ "daylit_transmittance_min": 0.25607266865387496,
+ "daylit_transmittance_max": 0.8521645870451752,
+ "daylit_albedo_min": 0.13627895733953066,
+ "daylit_albedo_max": 0.29026754114990316,
+ "absorbed_max_wm2": 286.16258230361314,
  "absorbed_max_lat_lon": [
   -11.375,
   178.0
  ],
- "daylit_absorbed_fraction_mean": 0.1997506976567563,
+ "daylit_absorbed_fraction_mean": 0.20102934889987378,
  "mean_ozone_column_dobson": 303.81154448655496,
- "runtime_s": 550.2125265598297
+ "runtime_s": 523.3879728317261
 }

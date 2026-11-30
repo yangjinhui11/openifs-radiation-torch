@@ -36,10 +36,8 @@ from path_config import setup_paths  # noqa: E402
 
 setup_paths()
 from era5_common import ERA5_NC_DEFAULT, load_era5, o3_cm_atm, solar_zenith_cosine  # noqa: E402
-from rad_runners import CLEAR_CLOUD_FRACTION, CLEAR_CLOUD_G, CLEAR_CLOUD_OMEGA, CLEAR_CLOUD_TAU  # noqa: E402
+from rad_runners import CLEAR_CLOUD_FRACTION, CLEAR_CLOUD_G, CLEAR_CLOUD_OMEGA, CLEAR_CLOUD_TAU, CO2_MMR, solar_angle_model  # noqa: E402
 from openifs_radiation.classic_sw.driver import sw_solver  # noqa: E402
-
-CO2 = 348e-6
 
 
 def daylit_columns(nc_path, ncol, mu_min):
@@ -63,16 +61,20 @@ class Columns:
         self.p_half, self.T, self.Q = to(e["p_half"]), to(e["T"]), to(e["Q"])
         self.poz = to(o3_cm_atm(e["O3"], e["p_half"]))
         self.pqs = to(e["QS"])                     # saturation specific humidity (IFS formula)
-        self.mu0, self.co2 = to(np.clip(e["mu0"], 0.05, 1.0)), torch.full((self.ncol, self.nlev), CO2, dtype=dt, device=dev)
+        # the scheme gets the inputs the model's interface prepares: CO2 as the mass mixing
+        # ratio and the curvature-corrected zenith angle; the flux keeps the geometric insolation
+        zamu0, scale = solar_angle_model(np.clip(e["mu0"], 0.05, 1.0))
+        self.mu0, self.co2 = to(zamu0), torch.full((self.ncol, self.nlev), CO2_MMR, dtype=dt, device=dev)
+        self.scale = to(scale)
         self.dev, self.dt, self.lat, self.lon, self.mu = dev, dt, e["lat"], e["lon"], e["mu0"]
         self.t_sfc = e["T"][:, -1]
 
     def flux(self, albedo, pcld, aer, pcg, pomega, ptau):
-        """Surface flux (ncol,) and per-band surface flux (ncol, 6) for one parameter setting."""
+        """Surface flux (ncol,) and per-band surface flux (6, ncol) for one parameter setting."""
         out = sw_solver(p_half=self.p_half, temp=self.T, q_h2o=self.Q, q_co2_vmr=self.co2, mu0=self.mu0,
                         albd=albedo, albp=albedo, pcldsw=pcld, aer=aer, poz=self.poz,
                         pcg=pcg, pomega=pomega, ptau=ptau, pqs=self.pqs)
-        return out["fd_total"][:, -1], out["fd_band"][:, :, -1]
+        return out["fd_total"][:, -1] * self.scale, out["fd_band"][:, :, -1] * self.scale[None, :]
 
     def const(self, *shape, v=0.0):
         return torch.full(shape, v, dtype=self.dt, device=self.dev)

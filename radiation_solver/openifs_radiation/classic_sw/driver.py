@@ -299,7 +299,10 @@ def sw_solver(p_half, temp, q_h2o, q_co2_vmr, mu0, albd, albp,
         p_half:    (nlon, klev+1) half-level pressure (Pa).
         temp:      (nlon, klev) full-level temperature (K).
         q_h2o:     (nlon, klev) specific humidity (kg/kg) — PWV (top-down).
-        q_co2_vmr: (nlon, klev) CO2 volume mixing ratio (PCARDI).
+        q_co2_vmr: (nlon, klev) CO2 as PCARDI of swu.F90.  The model passes the mass
+                   mixing ratio (kg/kg): radina.F90 hands RCARDI = RCCO2 RMCO2/RMD
+                   (surdi.F90) to radlsw.F90 as PCCO2, and radlsw.F90 passes it on.
+                   The argument name is kept for compatibility with earlier callers.
         mu0:       (nlon,) cos(solar zenith angle) — NOTE: this is the
                    RRAE-corrected ZAMU0 from radina in production; sw_solver
                    uses it as-is (swu does not re-apply curvature).

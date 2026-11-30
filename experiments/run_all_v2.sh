@@ -34,9 +34,10 @@ chain profiles 4 "(cd $W/e02_era5_fluxes && python3 -u gen_fig1_profiles.py) \
   && (cd $W/calibration && python3 -u run_calibration_v2.py 2)"
 fi
 NAME=gradients; if want "$@"; then
-# the benchmark goes first, while GPU 5 (an A100 of 80 GB) carries nothing else
+# the benchmark goes first, while GPU 5 (an A100 of 80 GB) carries nothing else;
+# the global gradients run in batches of 8192 columns (about 50 GB), the default 4096 fits a 40 GB card
 chain gradients 5 "(cd $W/perf_benchmark && python3 -u benchmark_perf_v2.py) \
-  && (cd $W/e03_gradient_sensitivity && python3 -u gen_global_gradients_v2.py) \
+  && (cd $W/e03_gradient_sensitivity && GRAD_BATCH=8192 python3 -u gen_global_gradients_v2.py) \
   && (cd $W/calibration && python3 -u run_calibration_v2.py 3)"
 fi
 NAME=clouds; if want "$@"; then

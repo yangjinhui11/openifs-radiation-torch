@@ -30,7 +30,7 @@ _RSIGMA = 5.670374e-8  # Stefan-Boltzmann
 _RCPD = 1004.7      # specific heat of dry air
 _RVTMP2 = 461.6 / 287.0 - 1.0  # Rv/Rd - 1
 _RII0 = 1361.0      # solar constant (TBC from config)
-_RRAE = 0.637       # Earth curvature parameter
+_RRAE = 1.277e-3   # surdi.F90: scale height over Earth radius (curvature of the zenith angle)
 
 _ZLWDNDIFFRATIO = 0.2  # fraction of LW up change applied to LW down
 

@@ -16,10 +16,10 @@ from openifs_radiation.radlsw_sw_cloud_optics import combine_cloud_sw_optics
 from openifs_radiation.rrtm_lw.driver import rrtm_rrtm_140gp
 from openifs_radiation.rrtm_lw.ecrt import RadLSWInputs
 
-CO2_VMR = 348e-6                 # shortwave scheme (PCARDI) and the stated 348 ppmv
+CO2_VMR = 348e-6                 # the stated 348 ppmv
 M_AIR = 28.9644
 M_CO2 = 44.0095
-CO2_MMR = CO2_VMR * M_CO2 / M_AIR   # longwave scheme (PCCO2 of radlsw.F90: kg/kg)
+CO2_MMR = CO2_VMR * M_CO2 / M_AIR   # what radlsw.F90 receives as PCCO2 (kg/kg) and passes on to both schemes
 CH4_MMR = 1.65e-6 * 16.0425 / M_AIR
 N2O_MMR = 0.306e-6 * 44.0128 / M_AIR
 SURFACE_ALBEDO = 0.15
@@ -30,16 +30,43 @@ CLEAR_CLOUD_FRACTION = 0.0
 CLEAR_CLOUD_TAU = 0.0
 CLEAR_CLOUD_OMEGA = 1.0
 CLEAR_CLOUD_G = 0.0
-MU0_FLOOR = 0.01                # solar-secant floor for the solver; night columns are zeroed
+MU0_FLOOR = 0.01                # columns below it count as night in the maps and the statistics
+RRAE = 1.277e-3                 # surdi.F90: scale height over Earth radius, curvature correction of the zenith angle
 G = 9.80665
 CP_D = 1004.7
 SEC_PER_DAY = 86400.0
 
 
+def solar_angle_model(mu0):
+    """Solar zenith angle as the model's radiation interface handles it (radina.F90, radheat.F90).
+
+    The shortwave scheme is run with the cosine of the zenith angle corrected for the
+    Earth's curvature, ``zamu0 = RRAE / (sqrt(mu0**2 + RRAE (RRAE + 2)) - mu0)``, which makes
+    the slant path of a spherical shell; the fluxes are then multiplied by ``mu0 / zamu0``,
+    so that the insolation keeps the geometric cosine and the correction enters the path
+    length only.  Returns ``(zamu0, scale)``; night (``mu0 <= 1e-10``) has ``scale`` 0.
+    """
+    mu0 = np.asarray(mu0, dtype=np.float64)
+    zcrae = RRAE * (RRAE + 2.0)
+    # 1/(s - m) = (s + m)/(s^2 - m^2) with s^2 - m^2 = zcrae: no cancellation near mu0 = 1
+    zamu0 = np.where(mu0 > 1e-10, (np.sqrt(mu0 ** 2 + zcrae) + mu0) / (RRAE + 2.0), RRAE / np.sqrt(zcrae))
+    scale = np.where(mu0 > 1e-10, mu0 / zamu0, 0.0)
+    return zamu0, scale
+
+
+def solar_angle_model_torch(mu0):
+    """``solar_angle_model`` for tensors, differentiable with respect to ``mu0`` (day columns)."""
+    zcrae = RRAE * (RRAE + 2.0)
+    zamu0 = (torch.sqrt(mu0 ** 2 + zcrae) + mu0) / (RRAE + 2.0)
+    return zamu0, mu0 / zamu0
+
+
 def heating_rate(net_down, dp, q=None):
-    """Radiative heating rate (K/day) from the divergence of the net downward flux."""
-    cp = CP_D if q is None else CP_D * (1.0 + 0.608 * np.asarray(q))
-    return -(net_down[:, 1:] - net_down[:, :-1]) * G / (cp * dp) * SEC_PER_DAY
+    """Radiative heating rate (K/day) from the divergence of the net downward flux.
+
+    The model converts the flux divergence into a temperature tendency with the heat
+    capacity of dry air (radheat.F90: RG / RCPD); ``q`` is accepted and not used."""
+    return -(net_down[:, 1:] - net_down[:, :-1]) * G / (CP_D * dp) * SEC_PER_DAY
 
 
 def _to(a, dt, dev):
@@ -54,12 +81,15 @@ def run_sw(e, sl, dev="cuda", mu0=None, cloud_fraction=None, cloud_tau=None,
     ``cloud_tau/g/omega`` are in-cloud optical properties with shape
     (ncol, 6, nlev); with ``None`` the clear-sky configuration is used.
     ``pqs`` is the saturation specific humidity (default: from the column
-    state).  Returns surface downward, TOA downward/upward fluxes, the full
-    profiles and the heating rate.  Night columns (cosine of the zenith angle
-    zero) have zero flux by construction.
+    state).  The scheme receives the inputs the model's interface prepares:
+    CO2 as the mass mixing ratio and the curvature-corrected zenith angle with
+    the geometric insolation (``solar_angle_model``).  Returns surface
+    downward, TOA downward/upward fluxes, the full profiles and the heating
+    rate.  Night columns (cosine of the zenith angle zero) have zero flux.
     """
     bs, nlev = e["T"][sl].shape
     mu = e["mu0"][sl] if mu0 is None else np.asarray(mu0)
+    zamu0, scale = solar_angle_model(mu)
     cf = np.full((bs, nlev), CLEAR_CLOUD_FRACTION) if cloud_fraction is None else cloud_fraction
     tau = np.full((bs, 6, nlev), CLEAR_CLOUD_TAU) if cloud_tau is None else cloud_tau
     cg = np.full((bs, 6, nlev), CLEAR_CLOUD_G) if cloud_g is None else cloud_g
@@ -69,8 +99,8 @@ def run_sw(e, sl, dev="cuda", mu0=None, cloud_fraction=None, cloud_tau=None,
     out = sw_solver(
         p_half=_to(e["p_half"][sl], dt, dev), temp=_to(e["T"][sl], dt, dev),
         q_h2o=_to(e["Q"][sl], dt, dev),
-        q_co2_vmr=torch.full((bs, nlev), CO2_VMR, dtype=dt, device=dev),
-        mu0=_to(np.clip(mu, MU0_FLOOR, 1.0), dt, dev),
+        q_co2_vmr=torch.full((bs, nlev), CO2_MMR, dtype=dt, device=dev),
+        mu0=_to(zamu0, dt, dev),
         albd=torch.full((bs, 6), albedo, dtype=dt, device=dev),
         albp=torch.full((bs, 6), albedo, dtype=dt, device=dev),
         pcldsw=_to(cf, dt, dev),
@@ -78,8 +108,8 @@ def run_sw(e, sl, dev="cuda", mu0=None, cloud_fraction=None, cloud_tau=None,
         poz=_to(poz, dt, dev),
         pcg=_to(cg, dt, dev), pomega=_to(com, dt, dev), ptau=_to(tau, dt, dev),
         pqs=_to(qs, dt, dev))
-    fd = out["fd_total"].detach().cpu().numpy()
-    fu = out["fu_total"].detach().cpu().numpy()
+    fd = out["fd_total"].detach().cpu().numpy() * scale[:, None]
+    fu = out["fu_total"].detach().cpu().numpy() * scale[:, None]
     day = (mu > 0.0)[:, None]
     fd = np.where(day, fd, 0.0)
     fu = np.where(day, fu, 0.0)
@@ -129,6 +159,6 @@ def run_lw(e, sl, dev="cuda", cloud_fraction=None, tau_lw=None, ts=None, dt=torc
                 heat=heating_rate(fd - fu, dp, Q))
 
 
-__all__ = ["run_sw", "run_lw", "heating_rate", "combine_cloud_sw_optics",
+__all__ = ["run_sw", "run_lw", "heating_rate", "combine_cloud_sw_optics", "solar_angle_model", "solar_angle_model_torch",
            "CO2_VMR", "CO2_MMR", "SURFACE_ALBEDO", "AEROSOL_OD", "CLEAR_CLOUD_FRACTION", "CLEAR_CLOUD_TAU",
-           "CLEAR_CLOUD_OMEGA", "CLEAR_CLOUD_G", "MU0_FLOOR"]
+           "CLEAR_CLOUD_OMEGA", "CLEAR_CLOUD_G", "MU0_FLOOR", "RRAE"]

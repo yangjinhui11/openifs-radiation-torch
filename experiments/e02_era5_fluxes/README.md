@@ -13,4 +13,9 @@ The scripts take the path of the ERA5 file as their first argument (default
 They use the shared runners in `experiments/rad_runners.py`, which hold the
 configuration of the paper (one albedo of 0.15 for diffuse and parallel
 radiation, aerosol optical depth 1e-5, CO2 at 348 ppmv, exact clear sky by
-default). `experiments/plot_all_v2.py` draws the figures.
+default) and the conventions of the model's radiation interface: the schemes
+receive CO2 as the mass mixing ratio (`radlsw.F90`, `PCCO2`), the shortwave
+scheme runs with the zenith angle corrected for the Earth's curvature while the
+fluxes keep the geometric insolation (`radina.F90`, `radheat.F90`;
+`solar_angle_model`), and the heating rate uses the heat capacity of dry air
+(`radheat.F90`). `experiments/plot_all_v2.py` draws the figures.
