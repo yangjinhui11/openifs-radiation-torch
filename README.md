@@ -35,7 +35,6 @@ experiments/
   calibration/                 三个参数校准实验
   perf_benchmark/              GPU 与单核 CPU 上的运行时间
   */results_v2/                图和论文数字所依据的结果文件
-paper_figure/                  论文图（PDF 和 PNG）
 presentation/                  讲义（HTML）
 data/                          ERA5 输入的说明
 ```

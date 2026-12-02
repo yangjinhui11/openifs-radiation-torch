@@ -35,7 +35,6 @@ experiments/
   calibration/                 three parameter-calibration experiments
   perf_benchmark/              run times on GPU and on one CPU core
   */results_v2/                result files the figures and the numbers of the paper are built from
-paper_figure/                  manuscript figures (PDF and PNG)
 presentation/                  lecture notes (HTML)
 data/                          notes on the ERA5 input
 ```

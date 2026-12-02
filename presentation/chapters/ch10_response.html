@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><title>附录 回复编辑：修改说明与逐条答复（中英对照） | openifs-radiation-torch 讲义</title>
+<link rel="stylesheet" href="style.css">
+<script>window.MathJax={tex:{inlineMath:[["$","$"]],displayMath:[["$$","$$"]],processEscapes:true},svg:{fontCache:"global"}};</script>
+<script src="../mathjax/tex-svg.js" id="MathJax-script" async></script>
+</head><body>
+
+<div class="slide">
+<h1>附录 回复编辑：修改说明与逐条答复（中英文对照）</h1>
+
+<div class="note">
+本章是随修改稿提交的回复信（response to the handling editor）。A 部分总述本次修改，B 部分逐条回应 16 个主要意见（M-MR-1 至 M-MR-16）与 11 个次要意见（O-MR-1 至 O-MR-11）。页码与行号对应干净修改稿；编辑意见目前为转述，正式提交前需替换为编辑原文。
+</div>
+
+<div class="original">
+Manuscript: egusphere-2026-5316
+Submitted title: "A bit-exact differentiable reformulation of the OpenIFS broadband radiation parameterization"
+Revised title: "openifs-radiation-torch: a differentiable PyTorch implementation of the Morcrette shortwave and RRTM-G longwave radiation schemes in OpenIFS 48r1"
+
+Dear Editor,
+We thank you for reading the manuscript so carefully before review. The comments showed us that two things had not been made clear, namely which radiation scheme is reformulated and that the work is not a machine-learning emulator, and they pointed to several statements that were imprecise. We have followed all 27 points. While doing so we also found it necessary to correct errors in the code and to regenerate every result of the paper. We describe this first, because it changes numbers in all sections, and then answer point by point.
+</div>
+<div class="translation">
+稿件号 egusphere-2026-5316。原题是"OpenIFS 宽带辐射参数化的逐位精确可微分重写"，改后的标题直接给出软件名 openifs-radiation-torch 和两个方案的名字与模式循环（OpenIFS 48r1）。
+开头致编辑：感谢预审时的细读。意见说明有两件事原稿没讲清——重写的是哪一个辐射方案，以及这不是机器学习代理模型；另有若干表述不够精确。27 条意见已全部照办。修改过程中还发现必须改正代码错误并重算论文全部结果，因此先总述这些改动（它改变了各节的数字），再逐条答复。
+</div>
+
+<h2>A. 本次修改的总说明</h2>
+
+<h3>A1. 与 Fortran 的一致性：修改稿怎么声称</h3>
+<div class="original">
+The reformulated schemes reproduce the Fortran fluxes to round-off. At every level of the 2,700 ERA5 columns that the paper uses, the shortwave fluxes differ by at most 2e-8 W m-2 and the longwave fluxes by at most 7e-13 W m-2, in clear sky and with the ERA5 clouds. The shortwave routines differ by at most 5e-13 in their own units, the longwave routines by at most 2e-14 relative.
+
+The submitted version stated that "all twelve stages of the shortwave calculation achieve agreement at or below the unit-in-last-place level (maximum absolute difference below 1e-14)" and called the scheme "bit-exact". That statement was correct for the quantities it measured, but it did not support the claim for three reasons: the tests supplied some inputs, among them the Rayleigh coefficient, instead of letting the model's configuration produce them; the tests of the routines that produce fluxes had tolerances of 5e-4 and 0.2 W m-2, which had been relaxed during development; and the longwave chain was not compared as a whole. We therefore removed "bit-exact" from the title and from the conclusions. The revised Section 3 states, for every routine and case, which quantity is compared, on which input, in which unit and against which configuration of the reference (new Table 2).
+</div>
+<div class="translation">
+重写方案把 Fortran 通量复现到舍入误差：在论文使用的 2700 个 ERA5 柱的每一层，短波通量最大差 $2\times10^{-8}$、长波 $7\times10^{-13}$ W m$^{-2}$，晴空与 ERA5 云皆然；短波例程在各自单位下差 $5\times10^{-13}$，长波例程相对差 $2\times10^{-14}$。
+原稿曾写"短波计算全部十二个阶段达到末位单位量级（最大绝对差小于 $10^{-14}$）"并称方案"bit-exact"。该说法对它所测的量成立，但支撑不了这个结论，原因有三：部分输入（如 Rayleigh 系数）是测试手工给定的，而非由模式配置产生；产生通量的例程测试容差在开发中曾被放宽到 $5\times10^{-4}$ 和 0.2 W m$^{-2}$；长波链没有整体比较。因此标题与结论中的"bit-exact"已删去。修改后的第 3 节对每个例程、每种情形都写清比较的是哪个量、在什么输入上、用什么单位、对着什么配置的参照（新表 2）。
+</div>
+
+<h3>A2. 发现并改正的错误</h3>
+<div class="original">
+(a) Inputs of the experiments (the reformulation itself was not involved): the ozone amount was passed to the shortwave scheme in the wrong unit; the saturation specific humidity that the near-infrared solver needs was missing; CO2 was passed to the longwave scheme as a volume instead of a mass mixing ratio; cloud fraction and cloud optical properties were handed to the solvers in the wrong vertical order; and the optical properties of cloud-free cells were not those that radlsw.F90 assigns.
+
+(b) Reference library: our offline copy of the shortwave code had been compiled with the non-default Rayleigh formulation (LRAYL = .FALSE.) and without the security constants that suecrad.F90 and surdi.F90 set at run time. It is now built in the model's default configuration. With the old library the tests of the single routines agreed and the clear-sky fluxes did not (up to 2 %).
+
+(c) Reformulation: (i) the cloud-cover threshold of the near-infrared solver was not that of the model; (ii) the downward longwave flux profile was assembled in the wrong vertical order; (iii) the table that assigns the g-points to the longwave bands was shifted by one entry, and a minor-gas term of band 5 was missing; (iv) the band solvers used one surface albedo where the scheme uses two, one for diffuse and one for parallel solar radiation; (v) a safety clamp in the longwave gas-absorption routine replaced the last row of a look-up table, which changed the optical depths of the topmost layer of the column; (vi) one group of factors was stored in single precision, and two groups of constants of the Fortran source were represented as exact doubles although the compiled model uses their 4-byte values.
+</div>
+<div class="translation">
+(a) 实验输入的错误（与重写本身无关）：臭氧量单位传错；近红外求解器需要的饱和比湿缺失；CO$_2$ 以体积混合比而非质量混合比传给长波；云量和云光学性质的垂直顺序给错；无云格的光学性质不是 radlsw.F90 所给的缺省值。
+(b) 参考库：我们的短波离线拷贝曾用非默认的 Rayleigh 配方（<code>LRAYL = .FALSE.</code>）编译，且没有模式运行时由 suecrad.F90 和 surdi.F90 设定的安全常数。现已按模式默认配置构建。用旧库时单例程测试一致，但晴空通量不一致（最大 2%）。
+(c) 重写本身：(i) 近红外求解器的云量阈值与模式不同；(ii) 长波下行通量廓线的垂直顺序装错；(iii) $g$ 点到长波波段的分配表错位一项，且第 5 波段少了一个次要气体项；(iv) 波段求解器只用一种地表反照率，而方案区分漫射与直射两种；(v) 长波气体吸收例程的安全截断替换了查表的最后一行，改变了柱顶层的光学厚度；(vi) 一组因子存成单精度，另两组 Fortran 常数被当成精确双精度，而编译后的模式用的是 4 字节值。
+</div>
+<div class="original">
+The experiment-input errors (a) changed the fluxes, heating rates, cloud radiative effect and calibration experiments of Sections 4 to 7 directly; all of them are regenerated. Among the errors of the reformulation (c), item (v) changed the longwave fluxes of the submitted version by up to 0.01 W m-2 at individual levels of some columns and the heating rate of the topmost level by up to 0.09 K/day. Item (iv) has no effect on the experiments of the paper, which use one albedo, but it made the reformulation wrong for two different albedos. Item (vi) is below 1e-7 relative.
+
+(d) Derivatives. Two operations of the backward pass of the longwave reformulation returned undefined values: the derivative with respect to humidity was not a number, and so was every derivative in cloudy sky. One is a fractional power of a negative base in a branch that the Fortran code does not take; the other is the assembly of the cloud-overlap fractions by writing into arrays that the backward pass needs unchanged. Neither affects the forward pass, and the submitted version never evaluated these derivatives ... Both are corrected. We also found that the longwave scheme reads the layer absorptivity of every g-point from a table with 5001 entries, which makes the flux a step function of every argument that enters an optical depth, and that the submitted version did not mention this. The reformulation keeps the table in the forward pass ... and differentiates the function that the table tabulates.
+</div>
+<div class="translation">
+(a) 类错误直接改变了第 4–7 节的通量、加热率、云辐射效应和校准实验，已全部重算。(c) 类中第 (v) 项使原稿长波通量在个别柱的个别层上偏差达 0.01 W m$^{-2}$、柱顶加热率达 0.09 K/天；第 (iv) 项对本文实验（只用一种反照率）无影响，但使重写对两种反照率不成立；第 (vi) 项相对偏差小于 $10^{-7}$。
+(d) 导数：长波反向传播有两处返回未定义值——对湿度的导数为 NaN，有云时所有导数亦然。一处是在 Fortran 不走的分支里对负底数取分数次幂，另一处是把云重叠分数写进反向传播需要保持不变的数组。两者都不影响正向计算，而原稿也从未算过这些导数（只对短波和长波皮肤温度做过有限差分比较）。两处均已改正。另外发现长波每个 $g$ 点的层吸收率来自 5001 项的表，使通量成为光学厚度的阶跃函数，原稿对此只字未提。重写在正向保留查表（因此通量与 Fortran 一致），在反向对表所代表的函数求导；新增的 2.9 节和 6.2 节说明了这对导数意味着什么并给出量化，摘要也已提及。
+</div>
+
+<h3>A3. 测试</h3>
+<div class="original">
+The tolerances of the repository tests are now at round-off (1e-12 to 1e-14, in the units of each quantity), tests with two different albedos were added, and the whole shortwave and longwave chains are compared on the 2,700 ERA5 columns (Section 3). Tests of the derivatives were added: for every input, in clear and in cloudy sky, the derivatives of the longwave fluxes must be finite, and they are compared with central finite differences of the scheme for the skin temperature and of the smooth function (the table replaced by the exponential) for the air temperature and the humidity at every level.
+</div>
+<div class="translation">
+仓库测试的容差现已收紧到舍入量级（各量单位下 $10^{-12}$ 至 $10^{-14}$），新增两种不同反照率的测试，并在 2700 个 ERA5 柱上比较完整的短波与长波链（第 3 节）。新增导数测试：晴空与有云时，长波通量对每个输入的导数必须为有限值；皮肤温度的导数与方案本身的中心有限差分比较，各层温度与湿度的导数与光滑函数（把表换成指数）比较。
+</div>
+
+<h3>A4. 发生变化的结果</h3>
+
+<h4>通量、加热率与云辐射效应（第 4 节）</h4>
+<div class="original">
+All maps are now computed on the full ERA5 grid of 259,200 columns; the submitted version used a subsample of 2,700 columns (3 by 8 degrees) for the longwave maps, the cloud radiative effect and the sensitivity fields, which made them blocky. The cloud radiative effect of the ERA5 clouds ... averages -148.7 W m-2 at the surface and -116.8 W m-2 at the top of the atmosphere for the shortwave over the sunlit half of the grid, and +22.9 W m-2 at the top of the atmosphere and +25.4 W m-2 at the surface for the longwave; the net effect at the top of the atmosphere is -35.0 W m-2. Counted over the whole grid with the night half at zero, the two shortwave means are -73.6 and -57.8 W m-2. The submitted version gave one set of numbers, -99, -29, +28 and -128 W m-2; the first two were averages over all columns of the subsample with the night half at zero, although the caption called them means of the sunlit columns. The revised captions state which average is given.
+</div>
+<div class="translation">
+全部结果重算，且所有分布图都在完整 ERA5 网格（259200 柱）上计算；原稿在长波图、云辐射效应和敏感性场上只用 2700 柱的抽样（3°×8°），图面呈块状。ERA5 云的 CRE（有云减晴空、向下为正）：白昼半球的短波效应地表平均 −148.7、大气顶 −116.8 W m$^{-2}$；长波大气顶 +22.9、地表 +25.4 W m$^{-2}$；大气顶净效应 −35.0 W m$^{-2}$。若把夜侧计为零对全网格平均，两个短波均值为 −73.6 与 −57.8 W m$^{-2}$。原稿给出的是 −99、−29、+28、−128 W m$^{-2}$，其中前两个虽在图注里被称为白昼柱平均，实际却是把夜侧计为零后对抽样全部柱的平均。修改后的图注写明是哪一种平均。
+</div>
+
+<h4>校准（第 7 节）</h4>
+<div class="original">
+Experiments 1 and 2 recover the parameters as before (relative errors below 1e-5). The conclusion of Experiment 3 changed. The submitted version reported a relative parameter error of 0.161 with three of the six band scalings "pinned at their initial value" and explained this by a near-degeneracy of the six bands. With the corrected inputs the loss falls to 3e-10 W2 m-4 and five of the six scalings are recovered to three decimals; only the scaling of the first band (0.185-0.25 um) is not identified. The reason is simpler than a degeneracy: this band carries 0.19 % of the solar constant, so its cloud forcing is three orders of magnitude smaller than that of bands 2-4 and does not constrain the parameter.
+</div>
+<div class="translation">
+实验 1、2 与原结论一致（相对误差小于 $10^{-5}$）。实验 3 的结论变了：原稿报告参数相对误差 0.161、六个波段缩放中三个"停在初值"，并解释为六波段近似简并。输入改正后损失降到约 $3\times10^{-10}$，五个缩放恢复到三位小数，只有第 1 波段（0.185–0.25 μm）无法识别。原因比"简并"更简单：该波段只占太阳常数的 0.19%，其云强迫比第 2–4 波段小三个量级，因而约束不住这个参数。正文与结论已照此改写。
+</div>
+
+<h4>性能（第 5 节）</h4>
+<div class="original">
+The timings were repeated with the final code on an otherwise idle NVIDIA A100 of 80 GB ... Only measured run times are reported, in eager mode (no compiler optimization); the curve that the submitted version derived by scaling the measured curve by a compiler speed-up has been removed. The Fortran shortwave code needs 0.49 ms per column for a block of 8,192 columns (submitted: 1.28 ms per column), so the reformulated scheme is not faster than one core at the 8,192 columns of a T42 grid (4.7 s against 4.0 s) and 12 times faster at 131,072 columns (submitted: "17x at 65,536 columns"). The sentence that the shortwave-plus-longwave calculation "completes in under two seconds" for 8,000 columns has been removed; the measured times are 4.7 s and 1.09 s.
+</div>
+<div class="translation">
+计时时用最终代码在一块基本空闲的 A100 80 GB 上重测（与原稿同一 GPU 型号），Fortran 例程按模式调用方式以柱块在单核上计时。只报告实测值（eager 模式，无编译优化）；原稿把实测曲线按编译加速比缩放得到的那条曲线已删除。Fortran 短波在 8192 柱一块时为 0.49 ms/柱（原稿 1.28 ms/柱），因此在 T42 的 8192 柱上重写方案并不比单核快（4.7 s 对 4.0 s），在 131072 柱时快 12 倍（原稿写"65536 柱时 17 倍"）。"8000 柱长短波合计两秒内完成"的说法已删除，实测为 4.7 s 和 1.09 s。
+</div>
+
+<h4>导数（第 6 节）</h4>
+<div class="original">
+All comparisons with finite differences and all sensitivity fields were recomputed with the corrected code, on the full grid, and the section is rewritten (A2d). The shortwave scheme is smooth in every input, and its derivatives agree with central finite differences to relative errors of 1e-11 to 1e-7 where the derivative is not itself at round-off; the check now covers the derivative with respect to the humidity at every level, which is the larger one. In the longwave the same agreement holds for the skin temperature. For the inputs that enter the optical depths the derivative is that of the scheme with the transmittance table replaced by the exponential it tabulates ... The sensitivity fields are now shown as derivatives divided by the incident flux against the column water vapour, which reveals the saturation of the near-infrared absorption and the dependence of the longwave sensitivity on the water vapour of the column.
+</div>
+<div class="translation">
+所有有限差分比较和敏感性场都用改正后的代码在全网格上重算，本节重写（见 A2d）。短波对每个输入光滑，导数与中心差分的相对误差在 $10^{-11}$–$10^{-7}$（导数本身不在舍入量级时）；现在补充了各层湿度导数的检验，它是量级更大的那个。长波皮肤温度也有同样一致性；对进入光学厚度的输入，导数属于"把透过率表换成指数函数的方案"。敏感性场改为"导数除以入射通量、对柱水汽作图"，从而显示近红外吸收的饱和以及长波敏感性对柱水汽的依赖。
+</div>
+
+<h4>实验输入按模式接口的方式准备（2.4、2.5、2.8、2.9、4.1 节）</h4>
+<div class="original">
+(i) The model passes CO2 to both schemes as the mass mixing ratio ... the submitted experiments passed the volume mixing ratio to the shortwave scheme, which weakened its CO2 absorption by a factor of 1.5 and raised the clear-sky surface flux by 0.4 to 1.9 W m-2 (0.2 to 0.4 %). (ii) The interface corrects the cosine of the zenith angle for the Earth's curvature (RRAE = 0.1277E-02) before it calls the shortwave scheme and multiplies the transmissivity by the geometric cosine; the submitted experiments used the geometric angle throughout, and the submitted Section 2 attributed a curvature correction with a wrong constant (R = 0.637) to the scheme itself. The correction raises the clear-sky surface flux by less than 0.05 % where mu0 is above 0.2 and by 1.3 % for the column at 60 N in January. (iii) The model turns the flux divergence into a temperature tendency with the heat capacity of dry air (radheat.F90); the submitted heating rates used that of moist air, a difference of up to 0.6 %. ... The code archive also contained these three conventions in its version of the radiation interface, together with an in-cloud water content that was not divided by the cloud fraction and a missing longwave cloud optical thickness; the interface is corrected and a test compares it with the schemes run through the driver of this paper.
+</div>
+<div class="translation">
+(i) 模式把 CO$_2$ 以质量混合比传给两个方案（radina.F90 由配置的体积混合比形成 RCARDI，radlsw.F90 再把 PCCO2 交给两个方案）；原实验传给短波的是体积混合比，使其 CO$_2$ 吸收弱了 1.5 倍，晴空地表通量偏高 0.4–1.9 W m$^{-2}$（0.2–0.4%）。
+(ii) 接口在调用短波方案前先对天顶角余弦做地球曲率修正（RRAE = 0.1277E-02），再把透过率乘几何余弦；原实验自始至终用几何角，且原第 2 节把曲率修正连同错误常数（R = 0.637）归到方案自己身上。该修正使 $\mu_0>0.2$ 处晴空地表通量变化小于 0.05%，1 月 60°N 柱为 1.3%。
+(iii) 模式用干空气比热把通量散度换成温度倾向（radheat.F90），原加热率用了湿空气比热，差异最大 0.6%。
+廓线、分布图、云辐射效应、敏感性场和三个校准实验均已重算。代码归档中的辐射接口也曾有这三处问题，另有云内水含量未除以云量、长波云光学厚度缺失两处；接口已改正，并有测试把它的通量与本文驱动算出的通量对比。
+</div>
+
+<h4>图与表</h4>
+<div class="original">
+Several figures of the submitted version carried little information (flux profiles that were nearly vertical lines, two verification figures whose curves lay on top of each other, a map of the solar zenith angle, a bar chart of 16 residuals). The revised manuscript has 10 figures instead of 12 ... Table 3 now gives the surface and TOA fluxes of the four columns, and a new Table 5 gives the results of the three calibration experiments.
+</div>
+<div class="translation">
+原稿若干图信息量不足（廓线几乎是竖直线、两张验证图曲线重合、太阳天顶角地图、16 个残差的柱状图）。修改稿为 10 幅图而非 12 幅：四柱状态与加热率（图 1）、重写与 Fortran 通量差值（图 2）、晴空短波场及透过率和行星反照率随天顶角的分布（图 3）、长波场（图 4）、云辐射效应（图 5）、运行时间（图 6）、短波与长波导数对有限差分（含逐层导数，图 7、8）、敏感性场（图 9）、校准（图 10）。表 3 现在给出四柱的地表与大气顶通量，新增表 5 给出三个校准实验的结果。
+</div>
+
+<h4>第 2 节的公式</h4>
+<div class="original">
+The two-stream coefficients of SWDE had a wrong denominator and a wrong definition of the decay constant; the adding method was described as running from the top down with the surface albedo at the top, where it runs from the surface up; the secant used for the direct beam was used as a cosine in one equation and as a secant in the next; the single-scattering albedo of ice clouds lacked "1 -"; and the curvature correction of the solar zenith angle was attributed to the scheme itself with a wrong constant, where it is applied by the model's radiation interface before the scheme is called, the fluxes keeping the geometric insolation (Section 2.4). The section is rewritten from the source. Routine and file names are kept only where they identify a solver or a configuration that a reader may want to reproduce; the method is described by the equations and the literature. The printed delta-Eddington reflectivity and transmissivity are checked against the solver by direct numerical evaluation on random layers, with and without a reflector below (agreement to 5e-8).
+</div>
+<div class="translation">
+复读源码后发现原第 2 节若干公式与所描述的代码不符：SWDE 两流系数分母错误、衰减常数定义错误；叠加方法被写成自顶向下且地表反照率放在顶部，实际是自地面向上；直射束的 secant 在一个式子里被当余弦、在下一个式子里又当 secant；冰云单次散射反照率漏了"1 −"；太阳天顶角曲率修正被连同错误常数归到方案自身，而它实际由模式辐射接口在调用方案前施加，通量保留几何入射（2.4 节）。本节已按源码重写。例程名与文件名只在标识求解器或读者可能想复现的配置时保留，方法本身用公式和文献来阐述。打印出的 delta-Eddington 反射率与透过率已用随机层直接数值代入检验，含与不含下垫面反射两种情形，与求解器一致到 $5\times10^{-8}$。
+</div>
+
+<h4>创新性的表述（引言第 5 段）</h4>
+<div class="original">
+The paragraph now cites the JCM model in its published form (Davenport et al., 2026) and a preprint that appeared during the revision (Schreck et al., 2026): a PyTorch rewrite of WRF with its fire physics that includes the RRTMG longwave and Dudhia shortwave schemes and reproduces a coupled forecast bit for bit on a route that runs on one processor core. The claim of the manuscript is narrowed accordingly. It is, to our knowledge, the first reformulation of the radiation package of an operational NWP model and the first that takes the derivatives of the fluxes with respect to every input at every level as its subject; and the code that agrees with the Fortran routines to round-off is the code that runs on the GPU.
+</div>
+<div class="translation">
+该段现在引用正式发表的 JCM（Davenport et al., 2026）和修改期间出现的预印本（Schreck et al., 2026）：后者把 WRF 与其火物理用 PyTorch 重写，含 RRTMG 长波和 Dudhia 短波，并在单核 CPU 路径上逐位复现耦合预报。本文的创新性表述相应收窄为：据我们所知，这是第一个业务 NWP 模式辐射包的可微分重写，也是第一个以"通量对每个输入、每一层的导数"为研究对象的工作；并且与 Fortran 一致到舍入误差的代码就是在 GPU 上运行的那份代码。
+</div>
+
+<h2>B. 逐条答复</h2>
+
+<h3>M-MR-1 标题：给出方案名称、版本或循环，模块应有名字</h3>
+<div class="original">
+Response. The scheme is not ecRad. OpenIFS 48r1 contains two radiation packages, and with the switch LECSRAD set to .FALSE. it runs the older one: a shortwave scheme in six spectral intervals that goes back to Fouquart and Bonnel (1980) and Morcrette (1991), and the RRTM-G longwave scheme in 16 bands. We are sorry that the manuscript did not say so; it now does in the title, the abstract and the first paragraph of the introduction, with the history of the two packages (McRad, ecRad). The software is named openifs-radiation-torch. We have also dropped "bit-exact" from the title, because the reformulation is not bit-identical with the Fortran code; the title now names the schemes and the cycle.
+
+Change. Title (p. 1); abstract (p. 1); Introduction, paragraph 1 (p. 1, lines 19-20).
+</div>
+<div class="translation">
+答复：本方案不是 ecRad。OpenIFS 48r1 有两套辐射包，<code>LECSRAD=.FALSE.</code> 时运行较老的那套：源于 Fouquart and Bonnel（1980）与 Morcrette（1991）的六波段短波，以及 16 波段的 RRTM-G 长波。原稿没有说清，现已在标题、摘要和引言第一段写明，并交代两套包的历史（McRad、ecRad）。软件命名为 openifs-radiation-torch。标题中的"bit-exact"也已删去，因为重写与 Fortran 并非逐位相同；标题现在给出方案名和循环。
+修改位置：标题（第 1 页）、摘要（第 1 页）、引言第一段（第 1 页 19–20 行）。
+</div>
+
+<h3>M-MR-2 摘要：给出短波方案名称</h3>
+<div class="original">
+Response. The abstract now reads "the six-band shortwave scheme of Morcrette (1991) and the 16-band RRTM-G longwave scheme" and says that these are the schemes OpenIFS 48r1 runs when ecRad is switched off.
+Change. Abstract, sentences 1-2 (p. 1).
+</div>
+<div class="translation">
+答复：摘要现在写明"Morcrette（1991）的六波段短波方案和 16 波段的 RRTM-G 长波方案"，并说明它们是 OpenIFS 48r1 在关闭 ecRad 时运行的方案。
+修改位置：摘要第 1–2 句（第 1 页）。
+</div>
+
+<h3>M-MR-3 给出长波波段数</h3>
+<div class="original">
+Response. The number is given in the abstract, in the introduction and in Section 2.1. The new Table 1 lists the six shortwave intervals and the 16 longwave bands with their limits and the number of g-points of each band.
+Change. Abstract; Introduction; Section 2.1 and Table 1 (p. 4).
+</div>
+<div class="translation">
+答复：摘要、引言和 2.1 节都给出了波段数。新表 1 列出六个短波段与 16 个长波波段的界限及各自的 $g$ 点数。
+修改位置：摘要、引言、2.1 节及表 1（第 4 页）。
+</div>
+
+<h3>M-MR-4 "由未修改的 Fortran 源码编译"：说明是哪份代码、哪个版本</h3>
+<div class="original">
+Response. Section 3.1 now begins: "The reference is the OpenIFS 48r1 Fortran code itself (Cycle 48r1, 2023), compiled with gfortran 11.4 at optimization level 2 into a shared library and called from Python through a C interface." It lists the routines (SWU, SWTT, SWTT1, SWUVO3, SWDE, SWCLR, SWR, SW1S and SWNI for the shortwave; ECRT, SETCOEF, GASABS and RTRN1A for the longwave) and states that the library is set up as the model sets itself up at run time ... This point led us to the configuration error in our reference library described in A2(b).
+Change. Section 3.1, paragraph 1 (p. 10, line 257).
+</div>
+<div class="translation">
+答复：3.1 节现在开头即写"参照实现是 OpenIFS 48r1 的 Fortran 源码（Cycle 48r1，2023），用 gfortran 11.4 以 -O2 编成共享库，经 C 接口从 Python 调用"，并列出全部例程名，说明库按模式运行时的方式配置。正是这条意见让我们发现了 A2(b) 所述的参考库配置错误。
+修改位置：3.1 节第一段（第 10 页 257 行）。
+</div>
+
+<h3>M-MR-5 "最大绝对差小于 1e-14"：指哪个变量、哪种情形</h3>
+<div class="original">
+Response. The sentence has been removed; see A1. The revised Table 2 gives, for each routine and case, the output compared, the largest absolute difference and its unit, and converts the flux differences to W m-2. Section 3.2 explains the units ...
+Change. Section 3.2; Table 2 (p. 12).
+</div>
+<div class="translation">
+答复：该句已删除（见 A1）。修改后的表 2 对每个例程和情形给出比较的量、最大绝对差及其单位，并把通量差换算成 W m$^{-2}$；3.2 节解释单位（短波差以波段入射通量为单位，长波例程差以该输出的最大值为单位）。
+修改位置：3.2 节、表 2（第 12 页）。
+</div>
+
+<h3>M-MR-6 "两个阶段逐位一致"表述不清</h3>
+<div class="original">
+Response. The sentence has been removed. Table 2 marks an output as "identical" only where the two implementations produce the same bit pattern for every element, and Section 3.2 states explicitly that the reformulation is not bit-identical with the Fortran code, but that the fluxes agree to round-off.
+Change. Table 2; Section 3.2, last sentence (p. 13, lines 300-301).
+</div>
+<div class="translation">
+答复：该句已删除。表 2 只在两种实现对每个元素都产生相同位模式时才标"identical"；3.2 节明确写出重写与 Fortran 并非逐位相同，但通量一致到舍入误差。
+修改位置：表 2；3.2 节末句（第 13 页 300–301 行）。
+</div>
+
+<h3>M-MR-7 "single backward pass" 是口语</h3>
+<div class="original">
+Response. Reworded in Section 2.9: "One backward pass through the recorded computation propagates the derivative of a scalar output ... to every input variable ... This is the vector-Jacobian product of the scheme, obtained without tangent-linear or adjoint code; derivatives with respect to several outputs need one backward pass per output." The abstract says that one backward pass gives the derivative of a flux with respect to every input variable "at about the cost of a forward evaluation". Section 7.1 repeats the statement for the parameters.
+Change. Abstract; Section 2.9 (p. 10, line 237); Section 7.1.
+</div>
+<div class="translation">
+答复：2.9 节改为正式表述："一次穿过所记录计算的反向传播，把标量输出的导数传到每个输入变量……这就是方案的向量–雅可比积，不需要切线性或伴随代码；对多个输出求导时每个输出各需一次反向传播。"摘要说明一次反向传播给出通量对所有输入的导数，"代价约等于一次正向计算"；7.1 节对参数重复同样的表述。
+修改位置：摘要、2.9 节（第 10 页 237 行）、7.1 节。
+</div>
+
+<h3>M-MR-8 "参数维数超过约四维"：请举例</h3>
+<div class="original">
+Response. The sentence in the conclusions has been removed. The new Section 7.3, "Cost against dimension", gives the measured costs: a grid search with five points per parameter needs 25 evaluations at two parameters (the gradient method: 99) and 3,125 at five parameters (8.1 h against 26 min for the gradient method); a six-point grid over the six band scalings of Experiment 3 would need 121 h. It names the cloud-optics parameterizations of the scheme as an application with several tens of parameters ... and states that the alternatives are a hand-written adjoint of the Fortran code or a source-transformation tool applied to it.
+Change. Section 7.3 (p. 26, line 530); Conclusions.
+</div>
+<div class="translation">
+答复：结论中该句已删。新增 7.3 节"成本随维度的变化"给出实测成本：两个参数时五点网格需 25 次评估（梯度法为 99 次），五个参数时需 3125 次（8.1 小时，梯度法为 26 分钟）；对实验 3 的六个波段缩放做六点网格需 121 小时。并指出方案的云光学参数化有几十个参数，而替代办法只有手写 Fortran 伴随或用源码变换工具生成。
+修改位置：7.3 节（第 26 页 530 行）、结论。
+</div>
+
+<h3>M-MR-9 8000 柱与 ECMWF 模式常用柱数相比有何意义</h3>
+<div class="original">
+Response. 8,192 is the number of columns of the T42 grid of the OpenIFS test case (64 by 128 grid points, about 300 km); it is the grid for which the manuscript reports run times, not an operational resolution. Section 5 now says so and puts the number in context: TCo639 (about 18 km) has 1.66 million columns (Holm et al., 2016) and the 9 km high-resolution version several times that number. At the measured cost per column the shortwave scheme would need about 13 s for the 1.66 million columns, evaluated in batches; this is an extrapolation and is marked as such.
+Change. Section 5 (p. 19, line 410); Conclusions.
+</div>
+<div class="translation">
+答复：8192 是 OpenIFS 测试算例 T42 网格（64×128 格点，约 300 km）的柱数，是本文计时所用的网格，并非业务分辨率。第 5 节已说明并给出参照：TCo639（约 18 km）有 166 万柱，9 km 高分辨率版本更多；按实测每柱成本估算，166 万柱的短波约需 13 s（分批计算），并标明这是外推。原结论"8000 柱两秒内完成"的说法已改正（见 A4）。
+修改位置：第 5 节（第 19 页 410 行）、结论。
+</div>
+
+<h3>M-MR-10 引用 IFS 辐射方案文献（Morcrette et al., 2008；Hogan and Bozzo, 2016）</h3>
+<div class="original">
+Response. The introduction now cites Morcrette et al. (2008) for McRad and Hogan and Bozzo (2016, 2018) for ecRad, together with the IFS documentation of cycle 48r1 (Part IV, radiation) for the scheme that runs with LECSRAD = .FALSE.
+Change. Introduction, paragraph 1; reference list.
+</div>
+<div class="translation">
+答复：引言现在引用 Morcrette et al.（2008）说明 McRad、Hogan and Bozzo（2016、2018）说明 ecRad，并引用 48r1 的 IFS 文档（Part IV 辐射）说明 <code>LECSRAD=.FALSE.</code> 时运行的方案。
+修改位置：引言第一段、参考文献表。
+</div>
+
+<h3>M-MR-11 引言：重写该段并删去"While fast, emulators sacrifice..."</h3>
+<div class="original">
+Response. The introduction has been rewritten in five paragraphs. The sentence is deleted. The paragraph on existing routes now reads: "An emulator is fast, but its derivatives are those of the network, not of the scheme, and they are least reliable for atmospheric states that were rare in the training set."
+Change. Introduction (p. 2, line 30).
+</div>
+<div class="translation">
+答复：引言已重写为五段，该句已删。关于已有路线的段落现在写："代理模型很快，但它的导数是网络的导数而不是方案的导数，且在训练集中罕见的大气状态下最不可靠。"
+修改位置：引言（第 2 页 30 行）。
+</div>
+
+<h3>M-MR-12 "这些桥接无法反向传播梯度"表述不清</h3>
+<div class="original">
+Response. Reworded: "This reproduces the fluxes exactly, but the Fortran source provides no derivatives to the automatic-differentiation engine of Python, so a gradient computed in Python stops at the call to Fortran unless an adjoint of that call has been written separately."
+Change. Introduction, paragraph 3 (p. 2, line 34).
+</div>
+<div class="translation">
+答复：改为"这样能精确复现通量，但 Fortran 源码并不向 Python 的自动微分引擎提供导数，因此在 Python 中计算的梯度会在调用 Fortran 处中断，除非另外为该调用写好伴随。"
+修改位置：引言第三段（第 2 页 34 行）。
+</div>
+
+<h3>M-MR-13 "第三条路"应按顺序出现</h3>
+<div class="original">
+Response. The paragraph now begins "We take a third route", after the two existing routes have been introduced in order ("The first ... The second ...").
+Change. Introduction, paragraph 4 (p. 2, line 35).
+</div>
+<div class="translation">
+答复：现在按顺序先介绍已有两条路（"第一……第二……"），再以"我们走第三条路"起段。
+修改位置：引言第四段（第 2 页 35 行）。
+</div>
+
+<h3>M-MR-14 长短波文献与波段数一起引用</h3>
+<div class="original">
+Response. Section 2.1 and Table 1 now give the six shortwave intervals (0.185-0.25 to 2.38-4.00 um) after Fouquart and Bonnel (1980) and Morcrette (1991), and the 16 longwave bands (10-350 to 2600-3250 cm-1) with 140 g-points after Mlawer et al. (1997) and Iacono et al. (2008), following the IFS documentation.
+Change. Section 2.1; Table 1 (p. 4).
+</div>
+<div class="translation">
+答复：2.1 节和表 1 现在给出六个短波区间（0.185–0.25 至 2.38–4.00 μm）并引用 Fouquart and Bonnel（1980）与 Morcrette（1991），16 个长波波段（10–350 至 2600–3250 cm$^{-1}$）共 140 个 $g$ 点并引用 Mlawer et al.（1997）与 Iacono et al.（2008），均以 IFS 文档为准。
+修改位置：2.1 节、表 1（第 4 页）。
+</div>
+
+<h3>M-MR-15 向机器学习以外的读者解释为什么需要可微分版本</h3>
+<div class="original">
+Response. A new second paragraph of the introduction answers this: "Many uses of a radiation scheme need more than fluxes. Sensitivity analysis, parameter estimation and variational data assimilation need the derivatives of the fluxes with respect to the input variables. The Fortran code provides none; an adjoint version has to be written by hand or produced by a source-transformation tool, and it has to be maintained together with the scheme." The fourth paragraph explains automatic differentiation in reverse mode in words and states that the reformulation "is not a machine-learning emulator: nothing is trained and no coefficient is fitted". Section 8.3 lists the uses in models.
+Change. Introduction, paragraphs 2 and 4; Section 8.3.
+</div>
+<div class="translation">
+答复：引言新增第二段回答这个问题："辐射方案的许多用途需要的不只是通量：敏感性分析、参数估计和变分资料同化需要通量对输入变量的导数。Fortran 代码不提供导数；伴随版本必须手写或由源码变换工具生成，并且要与原方案一起维护。"第四段用文字解释反向自动微分，并强调重写"不是机器学习代理模型：没有训练任何东西，也没有拟合任何系数"。8.3 节列出在模式中的用途。
+修改位置：引言第二、四段；8.3 节。
+</div>
+
+<h3>M-MR-16 扩充第 3 节：用了哪些算例，是否标准一维算例，增加表格并重排</h3>
+<div class="original">
+Response. Section 3 now has three subsections. 3.1 describes the reference implementation and the test cases; 3.2 the shortwave; 3.3 the longwave. The cases are of three kinds: random inputs (repository test suite), four daylit ERA5 columns of 137 levels in six configurations (clear sky; with an aerosol layer; with two different surface albedos; with the ERA5 clouds; the same with two albedos; an overcast layer of optical depth 10) and the 2,700-column ERA5 subsample for the whole chains. We do not use the standard reference atmospheres (Anderson et al., 1986): the reformulation is meant for the state that a model or a reanalysis provides, with 137 levels and cloud fields, and the ERA5 columns contain cases that the reference atmospheres do not, such as overcast layers, two albedos and the cloud overlap of the model. The new Table 2 gives the largest difference for every routine and case, and Table 3 lists the four ERA5 columns ... The tables are numbered in the order in which they are cited; Table 1 is the spectral structure of the two schemes.
+Change. Section 3 (p. 10, line 256); Tables 1-3.
+</div>
+<div class="translation">
+答复：第 3 节现为三个小节（3.1 参照实现与算例、3.2 短波、3.3 长波）。算例有三类：随机输入（仓库测试套件）、四种白昼 ERA5 柱在六种配置下（晴空、加气溶胶、两种不同反照率、ERA5 云、云加两种反照率、光学厚度 10 的全云层），以及用于整链比较的 2700 柱子样。未采用标准参考大气（Anderson et al., 1986）：本重写面向模式或再分析给出的状态（137 层、含云场），ERA5 柱包含标准大气所没有的情形，如全云层、两种反照率和模式的云重叠。新表 2 给出每个例程、每种情形的最大差，表 3 列出四柱的温湿、臭氧柱量、天顶角余弦与地表和大气顶通量。表格按引用顺序编号，表 1 为两个方案的光谱结构。
+修改位置：第 3 节（第 10 页 256 行）、表 1–3。
+</div>
+
+<h3>O-MR-1（连同 O-MR-3、4、5、6）条目与短段应改为连贯文字</h3>
+<div class="original">
+Response. The itemized lists of Sections 4.2, 4.3 and 6 and the short paragraphs of Sections 4.3 and 6 have been rewritten as continuous text.
+Change. Section 4.2 (p. 15, line 350); Section 4.3 (p. 16, line 370); Section 6 (p. 19, line 415).
+</div>
+<div class="translation">
+答复：4.2、4.3 和第 6 节的条目列表与短段已改写为连贯文字。
+修改位置：4.2 节（第 15 页 350 行）、4.3 节（第 16 页 370 行）、第 6 节（第 19 页 415 行）。
+</div>
+
+<h3>O-MR-2 用变量名代替"阶段"</h3>
+<div class="original">
+Response. Table 2 names the routine, the output and the case for every comparison (for example "SWCLR, clear-sky adding matrix, ERA5 with aerosol"; "SW1S, SWNI, ERA5 clouds, two albedos"), and the text names the quantities.
+Change. Table 2; Section 3.
+</div>
+<div class="translation">
+答复：表 2 对每次比较都写明例程、输出量和算例（如"SWCLR，晴空叠加矩阵，ERA5 加气溶胶"；"SW1S、SWNI，ERA5 云加两种反照率"），正文也直接写出量的名称。
+修改位置：表 2、第 3 节。
+</div>
+
+<h3>O-MR-7 说明导数在什么意义上是"正确的"</h3>
+<div class="original">
+Response. Section 6.1 defines the test for the shortwave: the derivative of automatic differentiation is compared with the central finite difference [F(x + eps e) - F(x - eps e)] / (2 eps) over a range of step sizes. The relative error falls as eps^2 for large steps, as the truncation error of the difference predicts, and rises as 1/eps for small steps, when the round-off of the flux differences dominates. The smallest error is 1e-7 for the temperature derivative of the shortwave surface flux; the derivatives with respect to the air temperature and the humidity at every level are also compared with finite differences. For the longwave the new Section 6.2 makes a distinction that the submitted version lacked. ... We no longer write "exact sensitivities"; we state for each case what the derivative is and how it was checked.
+Change. Sections 2.9, 6.1, 6.2, 8.1 (p. 19, line 415, p. 21, line 435).
+</div>
+<div class="translation">
+答复：6.1 节给出短波的检验方法：在一系列步长上把自动微分的导数与中心有限差分 $[F(x+\varepsilon e)-F(x-\varepsilon e)]/(2\varepsilon)$ 比较。大步长时相对误差按 $\varepsilon^2$ 下降（与差分截断误差一致），小步长时按 $1/\varepsilon$ 上升（通量差的舍入误差主导）。短波地表通量温度导数的最小误差为 $10^{-7}$；各层温度与湿度的导数也与有限差分做了比较。长波新增的 6.2 节作出原稿没有的区别：方案从表中读吸收率，通量是光学厚度的阶跃函数（图 8a 给出一个台阶，与 Fortran 一致）。不进入光学厚度的皮肤温度，其差分最小误差为 $6.3\times10^{-13}$；其余输入的导数属于"把表换成连续函数的方案"，与该函数的有限差分一致到舍入误差，与方案本身的有限差分相差几个百分点，即表的分辨率。我们不再写"精确敏感性"，而是逐一说明每个导数是什么、如何检验。
+修改位置：2.9、6.1、6.2、8.1 节（第 19 页 415 行、第 21 页 435 行）。
+</div>
+
+<h3>O-MR-8 改写"hand-coded adjoint"；TAF、Tapenade 等工具是存在的</h3>
+<div class="original">
+Response. The phrase is replaced by "a hand-written adjoint of the Fortran code or a source-transformation tool applied to it", in the introduction (paragraph 2), Section 7.3 and the conclusions.
+Change. Introduction; Section 7.3; Conclusions.
+</div>
+<div class="translation">
+答复：该说法已改为"手写 Fortran 伴随代码，或用源码变换工具生成"，出现在引言第二段、7.3 节和结论中。
+修改位置：引言、7.3 节、结论。
+</div>
+
+<h3>O-MR-9 结论：给出代码名称与版本并补充引用</h3>
+<div class="original">
+Response. The conclusions now name the software (openifs-radiation-torch), the cycle (OpenIFS 48r1) and the schemes with their citations (Morcrette, 1991; Mlawer et al., 1997; Iacono et al., 2008). The "Code and data availability" section gives the DOI of the archive and the tag of the revised version.
+Change. Conclusions, paragraphs 1-2; Code and data availability.
+</div>
+<div class="translation">
+答复：结论现在给出软件名（openifs-radiation-torch）、循环（OpenIFS 48r1）及方案与对应文献（Morcrette, 1991；Mlawer et al., 1997；Iacono et al., 2008）。"代码与数据可用性"一节给出归档 DOI 和修改版标签。
+修改位置：结论第一、二段；代码与数据可用性。
+</div>
+
+<h3>O-MR-10 结论：写出变量名与一维算例，避免计算机科学术语</h3>
+<div class="original">
+Response. The conclusions have been rewritten. They state which quantities are compared with the Fortran code and on which cases, without "stages", "kernels" or "bit-exact"; the word "kernel" is now used only in its climate sense ("radiative feedback kernels"). Statements that the corrected results do not support have been removed (the parameter dimension of about four, "under two seconds", "machine precision" for Experiment 2), and the unidentified first band of Experiment 3 is mentioned.
+Change. Conclusions; Section titles of 3 and 6.
+</div>
+<div class="translation">
+答复：结论已重写，说明与 Fortran 比较的是哪些量、在哪些算例上，不再使用"stages"、"kernels"、"bit-exact"；"kernel"一词只保留其气候学含义（"辐射反馈核"）。改正后结果不再支持的说法均已删除（约四维的参数、"两秒以内"、实验 2 的"机器精度"），并提到实验 3 中第 1 波段不可识别。
+修改位置：结论；第 3、6 节标题。
+</div>
+
+<h3>O-MR-11 删去图 11、图 12 上方的标题</h3>
+<div class="original">
+Response. The in-figure titles have been removed; the information is in the captions. With the redrawing of the figures (A4) the two figures are now one, Figure 10, whose panels show the loss of the three experiments, the path of the optimizer, the recovered band scalings and the residuals.
+Change. Figure 10 (formerly Figures 11 and 12).
+</div>
+<div class="translation">
+答复：图内标题已删去，信息放入图注。随全部图重绘（见 A4），原两图合并为图 10，各面板分别给出三个实验的损失、优化路径、恢复的波段缩放以及残差。
+修改位置：图 10（原图 11、图 12）。
+</div>
+
+<div class="original">
+We hope that the revised manuscript meets the journal's requirements and thank you again for the careful reading.
+Yours sincerely,
+Juan Zhao (corresponding author), on behalf of all authors
+</div>
+<div class="translation">
+结尾：希望修改稿达到期刊要求，再次感谢编辑的细读。——通信作者赵娟，代表全体作者。
+</div>
+
+<div class="chapter-nav">
+<a href="ch09_conclusions.html">← 上一章：结论</a>
+<a href="../index.html">返回目录</a>
+</div>
+</div>
+</body>
+</html>
