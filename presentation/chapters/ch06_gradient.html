@@ -37,7 +37,7 @@ When the air temperature of one level at 270 hPa of the column at 60°N rises by
 60°N 柱 270 hPa 那一层的温度升高 $7.5\times10^{-5}$ K 时，OLR 只增加 $9\times10^{-7}$ W m$^{-2}$（更小的增量也一样）；再升高 $1.5\times10^{-5}$ K，OLR 突然下降 $5.7\times10^{-4}$ W m$^{-2}$，是通量斜率所给变化量的上千倍。Fortran 代码在同一位置出现同样的台阶，差值仅 $8.5\times10^{-14}$ W m$^{-2}$。这是该层 140 个 $g$ 点之一移到了表中的下一项：台阶是方案本身的性质，不是重写引入的。
 </div>
 <img src="../images/lw_jacobian.png" alt="图8：长波导数">
-<div class="img-cap">图 8　(a) OLR 随该层温度变化的台阶（重写与 Fortran）；(b) OLR 对各层温度的导数（实线为自动微分，叉号为光滑函数的有限差分）；(c)(d) 温度与湿度导数的相对误差分布：光滑函数（实心）与查表方案大扰动（空心）。</div>
+<div class="img-cap">图 8　(a) OLR 随该层温度变化的台阶（重写与 Fortran）；(b) OLR 对各层温度（上）与比湿（下）的导数，实线为自动微分，叉号为光滑函数的有限差分，横轴为对称对数且含负值，导数变号也能看见；(c)(d) 温度与湿度导数的相对误差分布：光滑函数（实心）与查表方案大扰动（空心）。</div>
 <div class="result">
 导数分三类，结论各不相同：
 <ul>

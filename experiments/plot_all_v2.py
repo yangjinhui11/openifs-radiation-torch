@@ -327,8 +327,10 @@ def fig7():
     p = np.array(d["p_full_hpa"])
     ag_t = np.array(d["autograd_T"])
     lv = d["sample_levels"]
-    fig, axes = plt.subplots(2, 2, figsize=(13, 9.6), constrained_layout=True)
-    a = axes[0, 0]
+    ag_q = np.array(d["autograd_Q"])
+    fig = plt.figure(figsize=(13, 9.6), constrained_layout=True)
+    gs = fig.add_gridspec(3, 2, height_ratios=[1.0, 1.0, 1.15])
+    a = fig.add_subplot(gs[0:2, 0])                   # the step, two rows high
     if d.get("staircase"):
         st = d["staircase"]
         x = 1e5 * np.array(st["delta_k"])
@@ -339,22 +341,31 @@ def fig7():
         a.set_title("(a) Column 60$^\\circ$N, level at %.0f hPa: a step of the tabulated scheme" % st["p_hpa"], loc="left", fontsize=10)
     a.grid(alpha=0.25, lw=0.5)
     a.legend(fontsize=8, frameon=False)
-    a = axes[0, 1]
     show = {"60N": "#1f77b4", "20N": "#2ca02c", "EQ": "#d62728", "75S": "#9467bd"}
-    for i, c in enumerate(d["columns"]):
-        if c["name"] in show:
-            col = show[c["name"]]
-            a.plot(ag_t[i], p, color=col, lw=1.6, label=c["name"])
-            a.plot(np.array(d["level_checks"]["T"]["fd_smooth"])[i], p[lv], "x", color=col, ms=5, mew=0.9)
-    a.set_xscale("symlog", linthresh=1e-4)
-    a.set_xlim(0.0, 0.16)
-    logp_axis(a, 0.5)
-    a.set_xlabel("$\\partial\\mathrm{OLR}/\\partial T_k$ (W m$^{-2}$ K$^{-1}$)")
-    a.set_title("(b) Air temperature: automatic differentiation (lines), finite differences", loc="left", fontsize=10)
-    a.grid(alpha=0.25, which="both")
-    a.legend(fontsize=8, frameon=False, loc="lower right")
+    # The right column holds the temperature and humidity profiles.  A symmetric-
+    # logarithmic abscissa that starts at zero would hide the sign change of these
+    # derivatives, so the limits include the negative side.
+    for ax, ag, key, thr, lim, xl, title in (
+            (fig.add_subplot(gs[0, 1]), ag_t, "T", 1e-4, (-2e-3, 0.2),
+             "$\\partial\\mathrm{OLR}/\\partial T_k$ (W m$^{-2}$ K$^{-1}$)", "(b) Air temperature"),
+            (fig.add_subplot(gs[1, 1]), ag_q, "Q", 1e2, (-2e4, 8e3),
+             "$\\partial\\mathrm{OLR}/\\partial q_k$ (W m$^{-2}$ per kg kg$^{-1}$)", "Specific humidity")):
+        for i, c in enumerate(d["columns"]):
+            if c["name"] in show:
+                col = show[c["name"]]
+                ax.plot(ag[i], p, color=col, lw=1.4, label=c["name"])
+                ax.plot(np.array(d["level_checks"][key]["fd_smooth"])[i], p[lv], "x", color=col, ms=4.5, mew=0.9)
+        ax.set_xscale("symlog", linthresh=thr)
+        ax.set_xlim(*lim)
+        logp_axis(ax, 0.5)
+        ax.set_xlabel(xl, fontsize=9)
+        ax.set_title(title, loc="left", fontsize=9)
+        ax.grid(alpha=0.25, which="both")
+        if key == "T":
+            ax.legend(fontsize=7.5, frameon=False, loc="upper left")
     bins = np.logspace(-13, 2, 76)
-    for a, key, lab, col in ((axes[1, 0], "T", "(c) Air temperature", "#1f77b4"), (axes[1, 1], "Q", "(d) Specific humidity", "#ff7f0e")):
+    for a, key, lab, col in ((fig.add_subplot(gs[2, 0]), "T", "(c) Air temperature", "#1f77b4"),
+                             (fig.add_subplot(gs[2, 1]), "Q", "(d) Specific humidity", "#ff7f0e")):
         c = d["level_checks"][key]
         rs, rt = np.array(c["rel_err_smooth"]).ravel(), np.array(c["rel_err_table"]).ravel()
         a.hist(rs, bins=bins, color=col, alpha=0.35, label="smooth function, small $\\varepsilon$")
