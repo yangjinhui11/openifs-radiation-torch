@@ -30,7 +30,7 @@ Figure 6 reports the run time of the reformulated schemes on one NVIDIA A100 80G
 <strong>为什么 1 根柱和 8192 根柱几乎一样慢？</strong>叠加层方法在垂直方向是递推，无法沿层并行；每次调用大约发出 $1.8\times10^{4}$ 次张量运算，与柱数无关。于是小规模时时间几乎全部是 kernel launch 的固定开销（约 4.6 s），柱数超过约 $10^{5}$ 后，每柱的边际成本（约 5 μs）才成为主导。长波的固定开销小得多（0.51 s），因为相关 $k$ 计算用查表，每层的顺序运算少。
 </div>
 <div class="result">
-<strong>与单核 Fortran 相比</strong>：GPU 从约 <strong>9500 柱</strong>开始更快；8192 柱时两者时间比为 0.9（GPU 略慢），131072 柱时 GPU 快 <strong>12 倍</strong>。把重写方案放到<strong>单核 CPU</strong> 上跑，256 柱需 2.1 s（8.2 ms/柱），是同规模 Fortran（0.33 ms/柱）的约 25 倍——逐条解释执行张量运算的代价。这说明该实现的价值在于"GPU 批处理 + 可微分"，不在于替代 CPU 上的 Fortran。
+<strong>与单核 Fortran 相比</strong>：GPU 从约 <strong>9500 柱</strong>开始更快；8192 柱时两者时间比为 0.9（GPU 略慢），131072 柱时 GPU 快 <strong>14 倍</strong>。把重写方案放到<strong>单核 CPU</strong> 上跑，256 柱需 2.1 s（8.2 ms/柱），是同规模 Fortran（0.33 ms/柱）的约 25 倍——逐条解释执行张量运算的代价。这说明该实现的价值在于"GPU 批处理 + 可微分"，不在于替代 CPU 上的 Fortran。
 </div>
 
 <h2>5.2 图 6：两条曲线该看哪里</h2>
@@ -39,8 +39,8 @@ Figure 6 reports the run time of the reformulated schemes on one NVIDIA A100 80G
 <div class="result">
 读图细节：
 <ul>
-<li>(a) 中 GPU 短波曲线在约 $10^4$ 柱之前几乎是水平线——固定开销主导；之后才随柱数上升。Fortran 曲线则始终随柱数线性增长。</li>
-<li>(b) 中比值在约 9500 柱处穿过 1（虚线），此后单调上升，到 131072 柱时约 12。若只报"GPU 比 CPU 快多少"，必须同时给出柱数，否则这个数字没有意义。</li>
+<li>(a) 中 GPU 短波曲线在约 $10^4$ 柱之前几乎是水平线——固定开销主导；之后才随柱数上升。Fortran 曲线则始终随柱数增长，现已实测到 131072 柱，两条曲线在约 9500 柱附近相交，交点之后 Fortran 时间明显超过 GPU。</li>
+<li>(b) 中比值在约 9500 柱处穿过 1（虚线），此后单调上升，到 131072 柱时约 14。该比值全部由实测点计算，不再用 8192 柱的每柱耗时外推。若只报"GPU 比 CPU 快多少"，必须同时给出柱数，否则这个数字没有意义。</li>
 </ul>
 </div>
 <div class="note">

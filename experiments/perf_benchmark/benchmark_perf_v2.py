@@ -97,7 +97,7 @@ def fortran_sw_time(lib, c1, klon, n_repeat=3):
     n, k = klon, c1["nlev"]
     to = lambda a: torch.from_numpy(np.ascontiguousarray(a)).to(torch.float64)
     s = _swu(to(np.tile(c1["p_half"], (n, 1))), to(np.tile(c1["p_full"], (n, 1))), to(np.tile(c1["T"], (n, 1))),
-             to(np.tile(c1["Q"], (n, 1))), torch.full((n, k), CO2_VMR, dtype=torch.float64), None,
+             to(np.tile(c1["Q"], (n, 1))), torch.full((n, k), CO2_MMR, dtype=torch.float64), None,
              to(np.full(n, c1["mu0"])), pcldsw=torch.zeros(n, k, dtype=torch.float64))
     g = lambda key: s[key].numpy()
     zeros, ones = np.zeros((n, 6, k)), np.ones((n, 6, k))

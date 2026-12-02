@@ -307,7 +307,9 @@ def fig6():
     a.grid(True, which="both", alpha=0.25)
     a.legend(fontsize=8, frameon=False)
     # run time of the Fortran code on one core for the same number of columns, divided by the GPU time
-    b.loglog(n, ms_sw[8192] * 1e-3 * n / t, "o-", color="#d62728", label="Shortwave")
+    have = np.array([k for k in n if k in ms_sw])
+    tr = np.array([ms_sw[k] * 1e-3 * k / t[list(n).index(k)] for k in have])
+    b.loglog(have, tr, "o-", color="#d62728", label="Shortwave")
     b.loglog(nl, ms_lw * 1e-3 * nl / tl, "s-", color="#ff7f0e", label="Longwave")
     b.axhline(1.0, color="0.3", lw=0.8, ls="--")
     b.text(1.3, 1.15, "equal run time", fontsize=8, color="0.3")

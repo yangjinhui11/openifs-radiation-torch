@@ -70,7 +70,7 @@ The comparisons with the Fortran routines need the reference libraries; they are
 
 ## Performance
 
-On one NVIDIA A100 (80 GB), in eager mode, the shortwave scheme takes 4.7 s for the 8,192 columns of a T42 grid and the longwave scheme 1.1 s (137 levels); the Fortran shortwave code needs 4.0 s for the same columns on one processor core, and for 131,072 columns the GPU is 12 times faster than one core. A fixed overhead of about 4.6 s per call dominates for small numbers of columns.
+On one NVIDIA A100 (80 GB), in eager mode, the shortwave scheme takes 4.7 s for the 8,192 columns of a T42 grid and the longwave scheme 1.1 s (137 levels); the Fortran shortwave code needs 4.0 s for the same columns on one processor core, and for 131,072 columns the GPU is 14 times faster than one core. A fixed overhead of about 4.6 s per call dominates for small numbers of columns.
 
 ## Dependencies
 
