@@ -1,62 +1,94 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<head><meta charset="UTF-8"><title>第三章 数值验证 | 可微分辐射参数化讲义</title>
+<head><meta charset="UTF-8"><title>第三章 数值验证 | openifs-radiation-torch 讲义</title>
 <link rel="stylesheet" href="style.css">
 <script>window.MathJax={tex:{inlineMath:[["$","$"]],displayMath:[["$$","$$"]],processEscapes:true},svg:{fontCache:"global"}};</script>
 <script src="../mathjax/tex-svg.js" id="MathJax-script" async></script>
 </head><body>
+
 <div class="slide">
-<h1>第三章 数值验证（Numerical Verification）逐段精读</h1>
+<h1>第三章 数值验证：与 Fortran 例程逐层比对到舍入误差</h1>
 
-<h2>3.1 合成输入验证</h2>
-
+<h2>3.1 参照物是谁：未修改的 Fortran 代码本身</h2>
 <div class="original">
-Table 1 summarizes the per-stage numerical agreement between the differentiable scheme and the Fortran reference, measured on random inputs spanning 3 columns and 12 vertical levels. All twelve stages of the shortwave calculation achieve agreement at or below the unit-in-last-place level (maximum absolute difference below 10⁻¹⁴). Two stages—the absorber amounts and the cloudy-sky effective secant—are bitwise identical (|Δ| = 0), meaning the two implementations produce exactly the same IEEE 754 bit pattern for every element.
+The reference is the OpenIFS 48r1 Fortran code itself (Cycle 48r1, 2023), compiled with gfortran 11.4 at optimization level 2 into a shared library and called from Python through a C interface. The routines are the unmodified files of the OpenIFS distribution: SWU, SWTT, SWTT1, SWUVO3, SWDE, SWCLR, SWR, SW1S and SWNI for the shortwave; ECRT, SETCOEF, GASABS and RTRN1A for the longwave. The library is set up as the model sets itself up at run time ... Every comparison below gives the same inputs to both implementations, in the vertical order the Fortran routine expects.
 </div>
 <div class="translation">
-表1总结了可微分方案与Fortran参考在随机输入（3列×12层）上的逐阶段数值一致性。短波计算的全部十二个阶段达到或优于ULP级（最大绝对差异低于10⁻¹⁴）。其中两个阶段——吸收体量和云天等效secant——达到逐位相同（|Δ|=0），即两个实现对每个元素产生完全相同的IEEE 754位模式。
+参照实现就是 OpenIFS 48r1 的 Fortran 源码，用 gfortran 11.4 以 -O2 编成共享库，经 C 接口从 Python 调用。例程一律不修改：短波为 SWU、SWTT、SWTT1、SWUVO3、SWDE、SWCLR、SWR、SW1S、SWNI，长波为 ECRT、SETCOEF、GASABS、RTRN1A。库按模式运行时的方式配置：六个光谱段、默认 Rayleigh 配方（<code>LRAYL</code> 打开）以及模式在运行时给定的安全阈值。每次比较都给两边完全相同的输入，并按 Fortran 例程期望的垂直顺序排列。
 </div>
-
 <div class="purpose">
-验证分两层：<strong>(1)</strong> 合成随机输入（3列×12层）——排除物理状态差异的干扰，纯测算术一致性；<strong>(2)</strong> 后面的真实ERA5大气——验证在物理上合理的状态下一致性是否保持。这种"先合成后真实"的分层验证是数值软件的标准做法。
+验证的可信度取决于参照物：不是另一份"应该等价"的实现，而是模型里的那份代码、那套配置。比较按例程逐级进行（表 2），再做整链比较，因此任何一处偏差都能定位到具体例程。
 </div>
 
-<div class="note">
-<strong>"逐位相同"为什么能做到？</strong>当PyTorch的每一步运算（加法、乘法、截断）与Fortran运算顺序完全一致时，IEEE 754保证相同输入产生相同输出的位模式。只有两个阶段做到——它们是纯加法+乘法组合，没有超越函数。其余10个阶段涉及<code>exp()</code>，PyTorch和gfortran的底层数学库实现略有不同，产生10⁻³¹到10⁻¹⁵的差异。
-</div>
-
-<h2>3.2 ERA5大气状态下的验证</h2>
-
-<div class="original">
-Figure 2 overlays the vertical profiles of nine radiation intermediate quantities from the differentiable scheme (solid lines) and the Fortran reference (× markers). The curves separate markedly across the four climate regimes, reflecting the large differences in temperature, humidity, and solar geometry, yet in every panel the two implementations overlap perfectly. The overall maximum absolute difference across all nine quantities and all four columns is 1.3×10⁻¹⁵.
-</div>
-<div class="translation">
-图2叠加了可微分方案（实线）和Fortran参考（×标记）的九个辐射中间量垂直廓线。曲线在四个气候区域间显著分离——反映了温度、湿度和太阳几何的巨大差异——但在每个面板中两个实现完美重叠。全部九个量和四列的总最大绝对差异为1.3×10⁻¹⁵。
-</div>
-
-<div class="purpose">
-本段验证的关键信息：<strong>(1)</strong> 在北极（70°N, T=272K）、中纬（45°N, T=281K）、赤道（T=300K）、南极（70°S, T=268K）四种截然不同的大气状态下，bit-exact依然成立；<strong>(2)</strong> 证明了重构不仅在合成测试上精确，也在<strong>全球真实大气</strong>条件下精确。
-</div>
-
-<img src="../images/fig2_vertical_comparison.png" alt="ERA5 vertical comparison">
-<p class="img-cap">图2：9个辐射中间量的垂直廓线。PyTorch（实线）与Fortran（×标记）在4个气候区域完美重叠。最大差异 ≤ 1.3×10⁻¹⁵。</p>
-
-<h2>3.3 全球16列采样验证</h2>
-
-<div class="original">
-16 columns sampled at 11.25° latitude intervals (spanning −90° to +78.75°, including daytime and nighttime points) are compared stage-by-stage against the Fortran reference. The maximum absolute difference across all stages and all columns is 1.1×10⁻¹⁵.
-</div>
-<div class="translation">
-以11.25°纬度间隔采样16列（从−90°到+78.75°，包括日间和夜间点），逐阶段与Fortran参考比较。所有阶段和所有列的最大绝对差异为1.1×10⁻¹⁵。
-</div>
-
+<h2>3.2 短波：从传输函数到整柱通量</h2>
 <div class="result">
-<strong>验证结论：</strong>从合成测试（12层）→ ERA5 4列（137层）→ 全球16列采样，三个层次的验证全部确认bit-exact一致性（最大差异 < 10⁻¹⁴）。这构成了完整的数值保真度证据链。
+<table>
+<tr><th>比较对象</th><th>最大绝对差</th><th>含义</th></tr>
+<tr><td>SWTT / SWTT1 / SWUVO3 传输函数（随机输入）</td><td>$2.2\times10^{-16}$</td><td>32 个波段–吸收组合中 19 个逐位相同</td></tr>
+<tr><td>SWDE delta-Eddington 解</td><td>$1.3\times10^{-13}$</td><td>覆盖业务光学参数范围</td></tr>
+<tr><td>SWCLR 晴空叠加矩阵</td><td>$8.9\times10^{-16}$</td><td>随机输入</td></tr>
+<tr><td>SWR 有云叠加矩阵</td><td>$7.6\times10^{-15}$</td><td>随机输入；ERA5 柱上 $5.0\times10^{-13}$</td></tr>
+<tr><td>六个波段求解器（晴空 / 有云）</td><td>$1.1\times10^{-16}$ / $1.2\times10^{-13}$（以波段入射通量计）</td><td>137 层逐层</td></tr>
+<tr><td>2700 柱（晴空 / ERA5 云）</td><td>$2.8\times10^{-13}$ W m$^{-2}$ / $1.5\times10^{-8}$ W m$^{-2}$</td><td>整链</td></tr>
+</table>
+</div>
+<div class="phys">
+这些差异是"末位几个单位"（a few units in the last place）：两边并非逐位相同，因为个别表达式求值顺序不同（例如 SWU 中的气压幂次），但算术本身相同。论文因此明确写"不是 bit-identical，但在所有测试情形中都一致到舍入误差"。
+</div>
+<div class="note">
+<strong>两种地表反照率</strong>：方案同时接收漫射反照率与直射反照率，并在不同位置使用——SWCLR 和 SW1S 晴空部分的地表上行通量用直射反照率，SWR、SWNI 的有云叠加以及 SW1S 有云部分用漫射反照率。本文实验统一取 0.15，但表 2 中"两种反照率"的那几行正是检验这一区分的地方；早年测试容差被放宽时，"只用一种反照率"的错误就被掩盖过。
+</div>
+
+<h3>图 2：差值廓线，而不是两条几乎重合的曲线</h3>
+<img src="../images/fig2_sw_differences.png" alt="图2：与 Fortran 波段求解器的差">
+<div class="img-cap">图 2　四个柱、晴空、六波段求和后，重写与 Fortran 的差值随半层的变化：(a) 下行通量；(b) 上行通量；(c) 各波段在四柱与所有层上的最大绝对差。</div>
+<div class="result">
+读图细节：
+<ul>
+<li>(a)(b) 的横轴是<strong>差值本身</strong>，量级 $10^{-13}$ W m$^{-2}$：下行最大 $6.8\times10^{-13}$、上行最大 $8.5\times10^{-14}$。曲线在零线两侧无规则抖动，没有系统性符号、没有随高度增长的趋势——这正是"舍入噪声"的形态，而不是"公式写错"的形态。</li>
+<li>(c) 按波段看，最大差从波段 1 到波段 4 增大，因为参与的吸收气体种类和运算步数增多；有云时差异更大，因为有云叠加矩阵每层要做更多次乘除。</li>
+<li>若某处出现随高度单调增长或固定符号的偏差，就意味着物理或单位错误，而不是浮点噪声。初稿用两条几乎重合的通量曲线展示一致性，信息量为零；改成差值图后，一致性变成了可检验的陈述。</li>
+</ul>
+</div>
+
+<h2>3.3 长波：逐级比较与两个编译器细节</h2>
+<div class="result">
+<table>
+<tr><th>比较对象</th><th>最大差（相对或绝对）</th></tr>
+<tr><td>ECRT 廓线量（气压、温度、气柱量）</td><td>$5.8\times10^{-15}$（相对）</td></tr>
+<tr><td>SETCOEF 插值索引、柱量、连续谱因子</td><td>索引完全相同；其余 $2.4\times10^{-14}$</td></tr>
+<tr><td>GASABS Planck 份额 / $g$ 点光学厚度</td><td>$1.2\times10^{-16}$ / $1.6\times10^{-14}$</td></tr>
+<tr><td>RTRN1A 通量（给定 Fortran 光学厚度）</td><td>$1.4\times10^{-15}$（相对，逐层）</td></tr>
+<tr><td>整链：8 柱 / 2700 柱</td><td>$5.7\times10^{-13}$ / $6.8\times10^{-13}$ W m$^{-2}$；OLR 差 $5.1\times10^{-13}$</td></tr>
+</table>
+</div>
+<div class="original">
+Two constants of the Fortran source have to be reproduced as the compiler sees them. rrtm_taumol4.F90 scales seven g-points of band 4 above the tropopause with factors that carry no kind suffix (0.92, 0.88, 1.07, 1.1, 0.99, 0.88 and 0.943), and rrtm_taumol13.F90 uses the constant $3.55\times10^{-4}$ in one place without a suffix. OpenIFS compiles these files without promoting default reals to eight bytes, so the model uses the nearest 4-byte values.
+</div>
+<div class="translation">
+Fortran 源码里有两个常数必须按编译器看到的样子复现：<code>rrtm_taumol4.F90</code> 在对流层顶以上缩放第 4 波段七个 $g$ 点的因子（0.92、0.88、1.07、1.1、0.99、0.88、0.943）没有 kind 后缀，<code>rrtm_taumol13.F90</code> 在一处使用的 $3.55\times10^{-4}$ 也没有后缀。OpenIFS 编译这些文件时不把默认实数提升为 8 字节，因此模式用的是最接近的 4 字节值；若按十进制字面量直接取双精度，这七个 $g$ 点的光学厚度会出现最大 $5\times10^{-8}$ 的相对偏差。
+</div>
+<div class="phys">
+这是"逐运算一致"最容易翻车的地方：不是公式不对，而是<strong>字面量的精度不对</strong>。4 字节与 8 字节的 $0.92$ 相差约 $10^{-8}$，经指数运算放大后在光学厚度上达到 $5\times10^{-8}$。正文保留这两个文件名，是因为读者要复现这一精度行为时必须知道去哪两个文件里找。
+</div>
+
+<h2>3.4 这些一致性是怎么换来的（讨论 8.1 的要点）</h2>
+<div class="phys">
+论文把过程中漏掉的缺陷分成四类，值得在做类似移植时对照自查：
+<ul>
+<li><strong>输入以同样的错误方式交给两边</strong>：单位错（CO$_2$ 体积混合比当质量混合比）、垂直顺序错，比较照样"通过"，因为两边吃同样的错输入。</li>
+<li><strong>参考库配置非默认</strong>：例如某个系数与业务配置不同。</li>
+<li><strong>只在最终通量上才显形的错误</strong>：查表最后一行被安全截断替换、某个因子存成单精度、常数没按编译模型的精度写。</li>
+<li><strong>测试容差被放松</strong>：波段表错位一项、只用一个反照率，测试仍然"通过"。</li>
+</ul>
+所以验证一个移植，必须写清每一次比较"比的是哪个量、在什么输入上、对着什么配置的参照"，这正是表 2 的作用。
 </div>
 
 <div class="chapter-nav">
-<a href="ch02_method.html">← 第二章：方法</a>
-<a href="ch04_fluxes.html">第四章：ERA5通量 →</a>
+<a href="ch02_method.html">← 上一章：方法</a>
+<a href="../index.html">目录</a>
+<a href="ch04_fluxes.html">下一章：通量与云辐射效应 →</a>
 </div>
 </div>
-</body></html>
+</body>
+</html>

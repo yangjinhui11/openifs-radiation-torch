@@ -1,225 +1,167 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<head><meta charset="UTF-8"><title>第二章 辐射传输原理 | 可微分辐射参数化讲义</title>
+<head><meta charset="UTF-8"><title>第二章 方法：从辐射传输方程到可微分重写 | openifs-radiation-torch 讲义</title>
 <link rel="stylesheet" href="style.css">
 <script>window.MathJax={tex:{inlineMath:[["$","$"]],displayMath:[["$$","$$"]],processEscapes:true},svg:{fontCache:"global"}};</script>
 <script src="../mathjax/tex-svg.js" id="MathJax-script" async></script>
 </head><body>
 
 <div class="slide">
-<h1>第二章 宽带辐射参数化（Broadband Radiation Parameterization）逐段精读</h1>
+<h1>第二章 方法：从辐射传输方程到可微分重写</h1>
+<p>本章公式全部与修改稿正文一致，并与移植代码逐条核对过。读每一节时先看"物理含义"，再回头看公式。</p>
 
-<h2>2.1 光谱结构与求解策略</h2>
-
+<h2>2.1 光谱结构与计算的三段式</h2>
 <div class="original">
-The atmosphere is treated as a plane-parallel medium discretized into $K$ vertically homogeneous layers bounded by $K{+}1$ half-levels, with index $k{=}1$ at the top of the atmosphere (TOA) and $k{=}K{+}1$ at the surface. Within each layer the optical properties are assumed uniform, and radiative fluxes are decomposed into a solar (shortwave, SW) component and a thermal infrared (longwave, LW) component, each solved independently and then combined to give the net heating rate.
+The shortwave scheme (Fouquart and Bonnel 1980; Morcrette 1991) divides the solar spectrum into six intervals. Ozone absorption in the Hartley–Huggins and Chappuis bands and Rayleigh scattering dominate the first three intervals; water vapour absorption dominates the three near-infrared intervals, which together carry 54% of the solar constant. The longwave scheme, RRTM-G, divides the thermal infrared into 16 bands between 10 and 3250 cm$^{-1}$ and applies the correlated-$k$ method: each band is represented by 2 to 16 quadrature points ($g$-points), 140 in all.
 </div>
 <div class="translation">
-大气被处理为由$K$个垂直均匀层组成的平行平面介质，由$K{+}1$个半层界定，索引$k{=}1$在大气顶（TOA），$k{=}K{+}1$在地面。每层内光学性质假设均匀，辐射通量分解为太阳（短波，SW）分量和热红外（长波，LW）分量，各自独立求解后合并为净加热率。
-</div>
-
-<div class="purpose">
-本段建立论文的<strong>计算框架</strong>：平行平面假设（忽略水平变化，只关注垂直结构）、分层离散化（$K=137$层）、SW/LW分离计算。这是所有宽带辐射方案的共同基础。
-</div>
-
-<div class="analogy">
-<strong>类比——叠玻璃片：</strong>把大气想象成138张半透明玻璃片叠在一起。每片有自己的温度、水汽、臭氧含量——决定了它吸收多少光、散射多少光。我们的目标是计算：太阳光从顶部射入后，经过138层玻璃的吸收和散射，最终有多少到达地面、多少被反射回太空。
-</div>
-
-<div class="original">
-The SW scheme (Fouquart 1980) uses six bands spanning the solar spectrum: bands 1–3 cover the ultraviolet and visible (0.25–0.69 μm), where ozone absorption and Rayleigh scattering dominate, and bands 4–6 cover the near-infrared (0.69–4.00 μm), where water vapor absorption prevails. The LW scheme employs the Rapid Radiative Transfer Model for GCMs (RRTM-G), which applies the correlated-$k$ method to map the 16 thermal infrared bands onto 140 cumulative $g$-points.
-</div>
-<div class="translation">
-短波方案（Fouquart 1980）使用跨越太阳光谱的六个波段：波段1–3覆盖紫外和可见光（0.25–0.69 μm），臭氧吸收和Rayleigh散射主导；波段4–6覆盖近红外（0.69–4.00 μm），水汽吸收占主导。长波方案采用RRTM-G，利用相关$k$方法将16个热红外波段映射到140个累积$g$点。
-</div>
-
-<div class="purpose">
-本段定义SW和LW的<strong>光谱结构</strong>。为什么分6个波段而不是连续光谱？因为每个波段内可以假设光学性质均匀（一种等效的吸收/散射系数），从而避免逐波长积分。这是"宽带"辐射方案的核心近似——用少数几个波段代替数百万条光谱线。
+短波把太阳光谱分成六段：前三段（紫外与可见光）以臭氧吸收和 Rayleigh 散射为主，后三段（近红外）以水汽吸收为主，合计占太阳常数的 54%。长波 RRTM-G 把 10–3250 cm$^{-1}$ 的热红外分成 16 个波段，用相关 $k$ 方法把每个波段表示为 2–16 个求积点（$g$ 点），共 140 个。
 </div>
 
 <table>
-<tr><th>波段</th><th>波长(μm)</th><th>名称</th><th>主导物理过程</th></tr>
-<tr><td>1</td><td>0.25–0.34</td><td>紫外</td><td>O₃吸收 + Rayleigh散射</td></tr>
-<tr><td>2</td><td>0.34–0.52</td><td>可见光(蓝绿)</td><td>Rayleigh散射</td></tr>
-<tr><td>3</td><td>0.52–0.69</td><td>可见光(红)</td><td>Rayleigh散射 + 弱O₃</td></tr>
-<tr><td>4</td><td>0.69–1.20</td><td>近红外</td><td>H₂O吸收</td></tr>
-<tr><td>5</td><td>1.20–2.80</td><td>近红外</td><td>H₂O + CO₂吸收</td></tr>
-<tr><td>6</td><td>2.80–4.00</td><td>近红外</td><td>H₂O + CO₂吸收</td></tr>
+<tr><th>短波波段</th><th>范围（μm）</th><th>占太阳常数份额</th><th>主导过程</th></tr>
+<tr><td>1</td><td>0.185–0.25</td><td>0.0019</td><td>臭氧 Hartley 带强吸收</td></tr>
+<tr><td>2</td><td>0.25–0.44</td><td>0.1357</td><td>臭氧 + Rayleigh 散射</td></tr>
+<tr><td>3</td><td>0.44–0.68</td><td>0.3221</td><td>Rayleigh 散射 + Chappuis 带</td></tr>
+<tr><td>4</td><td>0.68–1.19</td><td>0.3262</td><td>水汽（含弱臭氧，4 个指数项）</td></tr>
+<tr><td>5</td><td>1.19–2.38</td><td>0.1806</td><td>水汽</td></tr>
+<tr><td>6</td><td>2.38–4.00</td><td>0.0335</td><td>水汽</td></tr>
 </table>
-
-<h2>2.2 辐射传输方程</h2>
-
-<div class="original">
-The starting point is the monochromatic radiative transfer equation (RTE) in a plane-parallel, horizontally homogeneous atmosphere:
-$$\mu \frac{\partial I_\nu(\tau_\nu, \mu, \phi)}{\partial \tau_\nu} = I_\nu(\tau_\nu, \mu, \phi) - J_\nu(\tau_\nu, \mu, \phi)$$
-</div>
-<div class="translation">
-出发点是平行平面、水平均匀大气中的单色辐射传输方程：
-$$\mu \frac{\partial I_\nu}{\partial \tau_\nu} = I_\nu - J_\nu$$
-</div>
-
-<div class="purpose">
-论文从<strong>最一般的辐射传输方程</strong>出发建立理论基础。这个方程描述了辐射在介质中传播时的基本物理——左边是传播项，右边是衰减（$I_\nu$）减去源（$J_\nu$）。所有后续的简化（两流近似、宽带分波段、叠加层方法）都是从这个精确方程出发的。
-</div>
-
 <div class="phys">
-<strong>逐项物理含义：</strong>
-<ul>
-<li>$\mu \frac{\partial I_\nu}{\partial \tau_\nu}$：辐射沿光路传播的变化率。$\mu=\cos\theta$是方向因子——$\mu=1$（正下方）时光路最短，变化最快；$\mu \to 0$（接近水平）时光路最长。</li>
-<li>$I_\nu$（右边第一项）：辐射被衰减——光穿过光学厚度$d\tau$时被吸收和散射消耗的部分。这就是Beer-Lambert定律的微分形式。</li>
-<li>$J_\nu$（右边第二项）：辐射被补充——介质自身发射的热辐射（Planck函数）和从其他方向散射进来的光。</li>
-<li><strong>平衡态</strong>：当$I_\nu = J_\nu$时方程右边为零，辐射不再变化——对应"辐射平衡"状态。</li>
-</ul>
+<strong>为什么第 1 波段份额只有 0.19% 却重要？</strong>它在紫外，几乎被臭氧层在平流层顶附近吸收干净，所以地表通量对它极不敏感——这直接决定了第 7 章校准实验 3 里第一个波段的参数无法被地表通量约束。六段份额相加恰为 1（$0.0019+0.1357+0.3221+0.3262+0.1806+0.0335=1.0000$），近红外三段合计 0.5403。
 </div>
-
-<h2>2.3 源函数——热发射与散射</h2>
-
-<div class="original">
-with $\omega_\nu$ the single-scattering albedo, $B_\nu(T)$ the Planck function, and $P_\nu$ the scattering phase function. In the SW ($T_\mathrm{sun} \approx 5778$ K $\gg T_\mathrm{atm}$), thermal emission is negligible ($J_\nu$ is purely scattering), while in the LW, solar scattering is negligible ($J_\nu \approx B_\nu$).
-</div>
-<div class="translation">
-其中$\omega_\nu$为单散射反照率，$B_\nu(T)$为Planck函数，$P_\nu$为散射相函数。短波中（$T_\mathrm{sun} \approx 5778$ K $\gg T_\mathrm{atm}$），热发射可忽略（$J_\nu$纯粹来自散射）；长波中，太阳散射可忽略（$J_\nu \approx B_\nu$）。
-</div>
-
-<div class="purpose">
-本段解释了SW和LW<strong>分开计算</strong>的物理原因。太阳温度（5778 K）远高于大气温度（~250 K），两者的热发射光谱完全不重叠——太阳辐射在0.2-4.0 μm，大气热发射在4-100 μm。因此SW方程中忽略热发射项，LW方程中忽略太阳散射项，各自简化。
-</div>
-
-<h2>2.4 两流近似</h2>
-
-<div class="original">
-Because solving the RTE at every spectral point and angle is computationally infeasible, the reference SW scheme applies the two-stream approximation: integrating over the angular hemispheres yields coupled equations for the upward and downward hemispheric mean fluxes $F^\uparrow$ and $F^\downarrow$.
-</div>
-<div class="translation">
-由于在每个光谱点和角度上求解RTE在计算上不可行，参考短波方案采用两流近似：对角度半球积分，得到向上和向下半球平均通量$F^\uparrow$和$F^\downarrow$的耦合方程。
-</div>
-
-<div class="purpose">
-两流近似是辐射方案<strong>最关键的简化</strong>。完整RTE是关于5个变量$(\tau, \mu, \phi, \nu, t)$的微分-积分方程，计算量极大。两流近似将连续的角度分布$(\mu, \phi)$简化为两个方向的通量（上$F^\uparrow$和下$F^\downarrow$），将5维问题降为1维（只沿高度$\tau$变化）。
-</div>
-
-<div class="analogy">
-<strong>类比——房间的灯：</strong>想象一个房间有很多散射光源（大气分子散射阳光）。你不需要知道每个角度有多少光——只需要知道"天花板上有多少光照下来"（$F^\downarrow$）和"地板上有多少光照上去"（$F^\uparrow$）。两流近似就是把复杂的3D角度分布简化为这两个方向的总量。
-</div>
-
-<h2>2.5 Delta-Eddington云层光学</h2>
-
-<div class="original">
-For a cloudy layer with optical thickness $\tau$, single-scattering albedo $\omega$, and asymmetry factor $g$, the delta-Eddington approximation accounts for the strong forward peak of the Mie phase function by truncating the forward-scattering peak.
-</div>
-<div class="translation">
-对于光学厚度$\tau$、单散射反照率$\omega$和不对称因子$g$的云层，Delta-Eddington近似通过截断前向散射峰来处理Mie相函数的强前向峰。
-</div>
-
-<div class="purpose">
-云滴的尺寸（~10 μm）远大于可见光波长（~0.5 μm），Mie散射理论预测散射光子绝大多数沿原方向（前向）。如果不做修正，两流近似会高估后向散射——因为它"以为"散射是各向同性的。Delta-Eddington修正通过"扣除前向峰"恢复了两流近似的精度。
-</div>
-
-<div class="eq">
-$$f = g^2, \quad \tau^* = (1-\omega f)\tau, \quad \omega^* = \frac{(1-f)\omega}{1-\omega f}, \quad g^* = \frac{g}{1+g}$$
-</div>
-
 <div class="phys">
-<strong>每个修正项的物理含义：</strong>
-<ul>
-<li>$\tau^* < \tau$：前向散射的光子本质"穿透"了——不应被计为消光，所以修正后光学厚度减小</li>
-<li>$\omega^* < \omega$：移除前向散射后，剩余散射中吸收的占比增加</li>
-<li>$g^* < g$：移除前向峰后，散射更接近各向同性（$g=0$）</li>
-</ul>
+<strong>相关 $k$ 方法</strong>：一个波段内有成千上万条谱线，逐线积分不现实。把吸收系数 $k$ 的分布排序后用少数几个求积点 $g$ 代替，每点对应一个光学厚度 $\tau_g$，通量写成 $\sum_g w_g F(\tau_g)$。RRTM-G 的 140 个 $g$ 点分配为 10、12、16、14、16、8、12、8、12、6、8、8、4、2、2、2，合计恰为 140。
 </div>
-
-<h2>2.6 叠加层方法</h2>
-
 <div class="original">
-The clear-sky column is then built by combining each layer with the accumulated column reflectivity $P_k$ from layers above... The pseudo-flux matrices PRJ and PRK propagate the direct and diffuse beam contributions through the column via a bottom-up recurrence.
+The calculation has three parts. First the optical properties of each layer are assembled ... which gives the optical thickness $\tau$, single-scattering albedo $\omega$ and asymmetry factor $g$ of the layer. The two-stream approximation then reduces the radiative transfer equation of the layer to two coupled flux equations, whose solution is the reflectivity and transmissivity of the layer. The adding-layer method finally combines the layers into the flux profile of the column, with multiple reflections between layers.
 </div>
 <div class="translation">
-晴空柱通过将每层与上方各层的累积列反射率$P_k$组合来构建……伪通量矩阵PRJ和PRK通过自底向上的递推传播直接光束和漫射光的贡献。
+计算分三步：先由气体吸收、分子散射、气溶胶和云得到每层的三个光学量（光学厚度 $\tau$、单次散射反照率 $\omega$、不对称因子 $g$）；再用两流近似把每层的辐射传输方程化为两个耦合的通量方程，解出该层的反射率和透过率；最后用叠加层方法把各层逐层相加，考虑层间多次反射，得到整柱通量廓线。
 </div>
 
-<div class="purpose">
-叠加层方法是将<strong>单层的R和T</strong>组合为<strong>整柱通量</strong>的核心算法。它的关键性质是<strong>非线性递推</strong>——每层的累积反射率依赖于下方所有层的累积结果。这个递推结构是论文性能分析的焦点：137层 × 6波段 × 多次递推 ≈ 9300次串行循环迭代。
-</div>
-
-<div class="eq">
-$$\mathcal{Q} = \frac{1}{1 - R_{2,k} \cdot P_{k-1}}, \qquad P_k = R_{1,k} + P_{k-1} \cdot T_{1,k} \cdot T_{2,k} \cdot \mathcal{Q}$$
-</div>
-
-<div class="analogy">
-<strong>类比——叠加反射镜：</strong>想象叠玻璃片。第一片有反射率$R_1$、透射率$T_1$。放第二片时，光在两片之间来回反射无穷次——但无穷级数可以解析求和。每次加一层都用闭合公式计算它与下方所有层叠加后的总反射率。
-</div>
-
-<div class="warn">
-<strong>为什么不能并行化？</strong>$P_k$依赖于$P_{k-1}$，$P_{k-1}$依赖于$P_{k-2}$……必须从地面$P_0 = \alpha_s$逐层向上计算到TOA。这就像复利计算$W_n = W_{n-1}(1+r_n)$——不能跳过第1-9年直接算第10年。这就是GPU固定开销~3.4s的物理根源。
-</div>
-
-<h2>2.7 气体吸收</h2>
-
-<div class="original">
-For a layer $k$ with specific humidity $q_k$, temperature $T_k$, and half-level pressures:
-$$u_{\mathrm{H_2O}}(k) = R_{\mathrm{DH}} \cdot \Delta p_k^{1.9} \cdot q_k \cdot \left(\frac{T_\mathrm{ref}}{T_k}\right)^{0.45}$$
-</div>
-<div class="translation">
-对于比湿$q_k$、温度$T_k$和半层气压的层$k$：
-$$u_{\mathrm{H_2O}}(k) = R_{\mathrm{DH}} \cdot \Delta p_k^{1.9} \cdot q_k \cdot \left(\frac{T_\mathrm{ref}}{T_k}\right)^{0.45}$$
-</div>
-
-<div class="purpose">
-气体吸收的关键输入是<strong>路径积分吸收体量</strong>——辐射沿光路穿过气体时累计的气体总量。公式中每个因子的物理来源：
-<ul>
-<li>$\Delta p_k^{1.9}$：气压越高→分子碰撞越频繁→吸收线越宽→有效吸收增强。1.9次幂从逐线积分拟合</li>
-<li>$q_k$：水汽越多→吸收分子越多→吸收越强</li>
-<li>$(T_\mathrm{ref}/T_k)^{0.45}$：温度影响Doppler展宽和碰撞展宽的相对贡献</li>
-</ul>
-</div>
-
-<h2>2.8 Pade逼近</h2>
-
-<div class="original">
-where $d_\nu$ is the fractional absorption in the band wings, and the 14 coefficients are tabulated from line-by-line integration. The polynomials are evaluated by Horner's scheme for numerical stability and bit-exact reproducibility.
-</div>
-<div class="translation">
-其中$d_\nu$是带翼吸收分数，14个系数从逐线积分表格化。多项式用Horner法求值以保证数值稳定性和逐位精确可重复性。
-</div>
-
-<div class="purpose">
-Pade逼近（两个多项式的比值）是计算气体透过率的高效方法。用Horner法（嵌套乘法）而非直接展开多项式——不仅数值更稳定，而且<strong>保证了与Fortran的运算顺序一致</strong>，这是实现bit-exact的关键。
-</div>
-
-<h2>2.9 加热率</h2>
-
-<div class="original">
-$$\left(\frac{\partial T}{\partial t}\right)_\mathrm{rad} = -\frac{g}{c_p \Delta p_k}\left[F_\mathrm{net}(k{+}\tfrac{1}{2}) - F_\mathrm{net}(k{-}\tfrac{1}{2})\right]$$
-</div>
-<div class="translation">
-$$\left(\frac{\partial T}{\partial t}\right)_\mathrm{rad} = -\frac{g}{c_p \Delta p_k}\left[F_\mathrm{net}(k{+}\tfrac{1}{2}) - F_\mathrm{net}(k{-}\tfrac{1}{2})\right]$$
-</div>
-
+<h2>2.2 辐射传输方程与两流近似</h2>
+<div class="eq">$$\mu\frac{\partial I_\nu(\tau_\nu,\mu,\phi)}{\partial\tau_\nu}=I_\nu-J_\nu,\qquad J_\nu=(1-\omega_\nu)B_\nu(T)+\frac{\omega_\nu}{4\pi}\int_0^{2\pi}\!\!\int_{-1}^{1}P_\nu\,I_\nu\,d\mu'\,d\phi'$$</div>
 <div class="phys">
-<strong>物理含义：</strong>如果某一层上方进入的辐射<strong>多于</strong>下方出去的→这层"积攒"了辐射能量→温度升高（正加热率）。反之则冷却。典型分布：对流层上层强冷却（温室气体向太空发射红外，-2~-5 K/天），低层弱增温（水汽吸收近红外，+0.5-2 K/天），净效果是对流不稳定性的控制因素。
+$I_\nu$ 是波数 $\nu$ 处的辐射强度，$\mu=\cos\theta$，$\tau_\nu$ 自大气顶向下度量。左边是沿路径的变化率，右边第一项是"沿路径被移走的辐射"，第二项源函数 $J_\nu$ 是"补进来的辐射"：热发射 $(1-\omega)B$ 加上其他方向散射来的辐射。短波下热发射可忽略，$J$ 只剩散射项；长波下太阳散射可忽略，$J$ 以 Planck 函数为主。
+</div>
+<div class="phys">
+两流近似把全角度积分压缩成向上、向下两个半球平均通量 $F^\uparrow$、$F^\downarrow$。付出的是角度信息的代价，换来每层两个未知量的小系统，可以解析求解。这就是后面 $\tau$、$\omega$、$g$ 三个量能概括一层全部光学性质的原因。
 </div>
 
-<h2>2.10 可微分重构</h2>
-
+<h2>2.3 有云层的 delta-Eddington 解（本章最需要仔细的公式）</h2>
 <div class="original">
-The differentiable reformulation re-expresses each of the above computations as a batched tensor operation in double precision... Two principles guide the reformulation. First, the arithmetic of the original scheme is preserved operation-by-operation... Second, the reformulation operates on batches of atmospheric columns simultaneously.
+For a cloudy layer with optical thickness $\tau$, single-scattering albedo $\omega$ and asymmetry factor $g$, the scheme applies the delta-Eddington approximation (Joseph et al., 1976), which truncates the forward peak of the phase function.
 </div>
 <div class="translation">
-可微分重构将上述每个计算重新表达为双精度批量张量操作……两条原则指导重构。第一，原方案的算术运算被逐运算保留……第二，重构同时对大气列批量操作。
+对光学厚度 $\tau$、单次散射反照率 $\omega$、不对称因子 $g$ 的有云层，方案使用 delta-Eddington 近似，把相函数尖锐的前向峰截去，使两流解适用于强前向散射的云滴。
+</div>
+<div class="eq">$$f=g^2,\qquad \tau^*=(1-\omega f)\tau,\qquad \omega^*=\frac{(1-f)\omega}{1-\omega f},\qquad g^*=\frac{g}{1+g}$$</div>
+<div class="phys">
+前向散射占 $f=g^2$ 的部分被当作"不发生散射"处理：光学厚度按 $(1-\omega f)$ 缩小，单次散射反照率相应调整，剩余散射的不对称因子降为 $g^*=g/(1+g)$。云滴 $g\approx0.85$ 时 $f\approx0.72$，$\tau^*$ 明显小于 $\tau$，这正是"前向峰被并入直射"的含义。
+</div>
+<div class="eq">$$\Lambda^2=\max\!\left(\epsilon,\;3(1-\omega^*)(1-\omega^*g^*)\right),\quad \nu=\frac{\Lambda}{1-\omega^*g^*},\quad \Gamma=\tfrac43\left(1-\Lambda^2\mu_0^2\right),\quad \epsilon=10^{-12}$$</div>
+<div class="eq">$$\alpha=\frac{\omega^*\mu_0^2\left[1+g^*(1-\omega^*)\right]}{\Gamma},\qquad \beta=\frac{\omega^*\mu_0\left[1+3g^*\mu_0^2(1-\omega^*)\right]}{\Gamma}$$</div>
+<div class="phys">
+$\Lambda$ 是衰减常数（决定辐射在层内按 $e^{\pm\Lambda\tau^*}$ 衰减的速率），$\nu$ 是它相对散射强度的归一形式，$\Gamma$ 是特解分母。$\alpha$、$\beta$ 是直射太阳束这一特解的两个系数：$\alpha$ 与散射辐射的上下行分配有关，$\beta$ 与两流的方向差有关。$\mu_0$ 是太阳天顶角余弦。
+</div>
+<div class="eq">$$a^\pm=1\pm\tfrac23\nu,\quad e^\pm=\exp(\pm\Lambda\tau^*),\quad e_0=\exp(-\tau^*/\mu_0),\quad \alpha^\pm=\alpha\pm\tfrac23\beta,\quad \mathcal D=(a^+)^2e^+-(a^-)^2e^-$$</div>
+<div class="eq">$$c_1=\frac{a^+e^+\alpha^+-a^-\alpha^-e_0}{\mathcal D},\qquad c_2=\frac{a^+\alpha^-e_0-a^-e^-\alpha^+}{\mathcal D}$$</div>
+<div class="eq">$$\begin{aligned}R_e&=\Big[c_1+c_2-\alpha-\tfrac23\big(\nu(c_1-c_2)-\beta\big)\Big]\mu_0^{-1},\\ T_r&=e_0+\Big[c_1e^-+c_2e^+-\alpha e_0+\tfrac23\big(\nu(c_1e^--c_2e^+)-\beta e_0\big)\Big]\mu_0^{-1}.\end{aligned}$$</div>
+<div class="phys">
+$c_1,c_2$ 是齐次解（向上、向下两个指数型分量）的系数，由"层顶入射直射束、层底无反射"这组边界条件定出；$R_e$ 是层对直射束的反射率，$T_r$ 是总透过率（直射 $e_0$ 加散射透射）。当层下方存在反照率 $\alpha_s$ 的反射体时，把 $a^-e^-$、$a^+e^+$、$\alpha^-e_0$ 分别换成 $a^-e^--\alpha_s a^+e^-$、$a^+e^+-\alpha_s a^-e^+$、$\alpha^-e_0-\alpha_s e_0(\alpha^+-\mu_0)$ 再算一遍，得到带下垫面反射的 $R_e^{(2)}$、$T_r^{(2)}$，供有云叠加使用。
+</div>
+<div class="note">
+<strong>这组式子的三个自检点</strong>（修改稿就是据此改正的）：(1) 指数里是 $\Lambda\tau^*$ 而不是 $\nu\tau^*$，$\nu$ 只出现在 $a^\pm$ 和通量组合里；(2) 分母 $\mathcal D$ 是 $(a^+)^2e^+-(a^-)^2e^-$，平方不能丢；(3) $\tau^*\to0$ 时必须给出 $R_e\to0$、$T_r\to1$。把公式代入代码做随机光学属性检验，两者差不超过 $5\times10^{-8}$（含与不含下垫面反射），且 $\tau^*=0$ 时 $R_e=0$、$T_r=1$，说明打印公式与代码完全一致。指数自变量在代码里被限制在 $\pm200$，避免上溢。
 </div>
 
-<div class="purpose">
-本段是方法论的<strong>核心声明</strong>。"逐运算保真"原则——保持Horner法求值顺序、除法出现在相同位置、中间量截断原样保留——不仅保证数值一致，更重要的是<strong>保证梯度的正确性</strong>。梯度依赖于每一步运算的显式表达：如果某步被简化或近似（如用泰勒展开代替精确除法），梯度就会偏离真实物理敏感度。
+<h2>2.4 叠加层方法：从单层到整柱</h2>
+<div class="eq">$$\beta_0=\tfrac12-\tfrac34\frac{g}{s},\qquad \mathcal D=1+(1-\omega+\beta_0\omega)\tau s+(1-\omega)(1-\omega+2\beta_0\omega)\tau^2s^2,\qquad R=\frac{\beta_0\omega\tau s}{\mathcal D},\qquad T=\frac1{\mathcal D}$$</div>
+<div class="phys">
+晴空层用 Coakley–Chylek 两流解：$s$ 是路径 secant（$=1/\mu$），$\beta_0$ 是后向散射份额，$\mathcal D$ 同时包含一次、二次光学厚度项。$R$、$T$ 就是这层的反射率与透过率，$R+T\le1$，差值即吸收。
+</div>
+<div class="eq">$$s_k=\frac{1-C_k}{\mu_0}+1.66\,C_k$$</div>
+<div class="phys">
+直射束穿过上层时一部分被散射成漫射，因此第 $k$ 层的有效路径取"未散射部分走直射 $1/\mu_0$、已散射部分走漫射 secant 1.66"的加权。$C_k$ 是上方各层已散射辐射的份额，在最大随机重叠下逐层累积；$C_k=0$ 时就是纯直射。漫射流则用 $s=2$。
 </div>
 
-<div class="warn">
-<strong>为什么运算顺序如此重要？</strong>IEEE 754浮点运算不满足结合律：$(a+b)+c \neq a+(b+c)$。例如$a=1.0, b=10^{16}, c=-10^{16}$：$(a+b)+c = 0$但$a+(b+c) = 1.0$。因此PyTorch的每一步运算顺序必须与Fortran完全一致，才能达到bit-exact。
+<h3>太阳天顶角的曲率修正：在方案之外，但必须讲清</h3>
+<div class="eq">$$\mu_0^{\mathrm{eff}}=\frac{R}{\sqrt{\mu_0^2+R(R+2)}-\mu_0},\qquad R=1.277\times10^{-3}$$</div>
+<div class="phys">
+平面平行近似在太阳接近地平线时给出 $1/\mu_0\to\infty$ 的路径，而真实球形大气中斜程是有限的。$R$ 是大气标高与地球半径之比（Manners 2008），$\mu_0^{\mathrm{eff}}$ 就是把斜程折合后的有效余弦；夜间（$\mu_0\le10^{-10}$）取极限值 $R/\sqrt{R(R+2)}\approx0.0253$。<strong>这个修正在模式的辐射接口里完成，不在短波方案内部</strong>：方案拿到的是 $\mu_0^{\mathrm{eff}}$，算出的通量除以 $S_0\mu_0^{\mathrm{eff}}$ 存为透过率，模式使用时再乘几何余弦对应的入射 $S_0\mu_0$，所以最终通量 $=S_0\mu_0\,T(\mu_0^{\mathrm{eff}})$，曲率只改变光程，不改变入射能量。
+</div>
+
+<h3>由地面向上的叠加</h3>
+<div class="eq">$$\mathcal Q_k=\frac{1}{1-R_{2,k}P_{0,k-1}},\quad P_{0,k}=R_{1,k}+P_{0,k-1}T_{1,k}T_{2,k}\mathcal Q_k,\quad \mathcal T_{0,k}=T_{1,k}\mathcal Q_k$$</div>
+<div class="eq">$$P_{1,k}=R_{1,k}+P_{1,k-1}T_{1,k}T_{2,k},\qquad \mathcal T_{1,k}=T_{1,k}$$</div>
+<div class="phys">
+$P_{0,k}$、$P_{1,k}$ 是"地面加上其下各层"整体对直射、漫射的反射率，初值 $P_{0,0}=P_{1,0}=\alpha_s$（直射反照率）。逐层向上加时，该层自身反射 $R_1$ 之外，还要加上"穿下去、被下垫面系统反射、再穿上来"的贡献 $P_0T_1T_2$，直射流还多一层"被下方反射后再被本层反射"的耦合，因而出现因子 $\mathcal Q_k=1/(1-R_2P_0)$。随后自大气顶向下递推 $\mathrm{PRJ}_k=\mathrm{PRJ}_{k+1}\mathcal T_{0,k}$（初值 $\mathrm{PRJ}_{K+1}=1$）、$\mathrm{PRK}_k=\mathrm{PRJ}_kP_{0,k}$，即得到各层的直射与漫射"拟通量"。
+</div>
+<div class="eq">$$\tau=\tau_c+\tau_a,\qquad \omega=\frac{\tau}{\tau_c/\omega_c+\tau_a/\omega_a},\qquad g=\frac{\tau_c g_c+\tau_a g_a}{\tau}$$</div>
+<div class="eq">$$\begin{aligned}P_{0,k}&=(1-c_k)\big[R_{1,k}+P_{0,k-1}T_{1,k}T_{2,k}\mathcal Q_k\big]+c_kR_{e,k}^{(2)},&\mathcal T_{0,k}&=c_kT_{r,k}^{(2)}+(1-c_k)T_{1,k}\mathcal Q_k,\\ P_{1,k}&=(1-c_k)\big[R_{1,k}+P_{1,k-1}T_{1,k}T_{2,k}\big]+c_kR_{e,k},&\mathcal T_{1,k}&=c_kT_{r,k}+(1-c_k)T_{1,k}.\end{aligned}$$</div>
+<div class="phys">
+有云时先把云光学量 $(\tau_c,\omega_c,g_c)$ 与晴空层 $(\tau_a,\omega_a,g_a)$ 按光学厚度加权合成一层，再用 delta-Eddington 求 $R_e,T_r$ 及带反射的 $R_e^{(2)},T_r^{(2)}$，与晴空解按层云量 $c_k$ 加权叠加。地表反照率在晴空叠加里用直射反照率，在有云叠加里用漫射反照率——这两处不同是代码里的真实约定，曾是被忽略的错误来源。波段 1–3 的下行通量走直射束、上行通量走 1.66 的漫射路径；近红外三个波段两股流都进入下行通量。
+</div>
+
+<h2>2.5 气体吸收</h2>
+<div class="eq">$$u_{\mathrm{H_2O}}=R_{\mathrm{DH}}\,\Delta p^{1.9}\,q\left(\frac{273}{T}\right)^{0.45},\qquad u_{\mathrm{CO_2}}=R_{\mathrm{DU}}\,\Delta p^{1.75}\,r_{\mathrm{CO_2}}\left(\frac{273}{T}\right)^{0.375}$$</div>
+<div class="phys">
+$R_{\mathrm{DH}}=1.6776\times10^{-7}$、$R_{\mathrm{DU}}=1.0262\times10^{-6}$，$\Delta p^\beta=p_{k+1/2}^\beta-p_{k-1/2}^\beta$。气压幂次体现压力加宽（低压处谱线窄、吸收弱），温度负幂次来自转动配分函数与线强温度依赖。$r_{\mathrm{CO_2}}$ 是<strong>质量混合比</strong>（kg/kg）：模式的辐射接口把配置中的体积混合比乘以摩尔质量比 $M_{\mathrm{CO_2}}/M_{\mathrm{air}}\approx1.52$ 后传给两个方案，若误传体积混合比，CO$_2$ 吸收就弱了 1.52 倍。整柱吸收量自大气顶向下累加。
+</div>
+<div class="eq">$$\mathcal T_\nu(u)=\frac{P_n(u)}{Q_n(u)}(1-d_\nu)+d_\nu,\qquad \kappa_\nu=-\frac{\ln\mathcal T_\nu(U)}{U}$$</div>
+<div class="phys">
+气体透过率用 Fouquart–Bonnel 的 Padé 逼近：$P_n,Q_n$ 为六次多项式（Horner 法求值），$d_\nu$ 是吸收量趋于无穷时残留的透过率。近红外求解器不直接用 Padé，而是把整柱透过率折合成灰体吸收系数 $\kappa_\nu$（$U$ 为整柱吸收量），再分别沿直射路径和 secant 1.66 的漫射路径使用。臭氧改用指数和 $\mathcal T_{O_3}(u)=\sum_j c_{\nu,j}e^{-\chi_{\nu,j}u}$，各波段项数为 $7,7,6,4,0,0$——第 4 波段也含臭氧吸收，第 5、6 波段没有。
+</div>
+
+<h2>2.6 云的光学性质</h2>
+<div class="eq">$$r_{e,l}=100\left[\frac{3L(1+3\kappa^2)^2}{4\pi N(1+\kappa^2)^3}\right]^{1/3},\qquad D_{e,i}=f_s(T)\left[45.8966\,I^{0.2214}+0.7957\,I^{0.2535}(T-83.15)\right]$$</div>
+<div class="phys">
+液滴有效半径用 Martin（1994）：$L$ 为云内含水量（g m$^{-3}$），$N$ 为滴数浓度（cm$^{-3}$），由 CCN 浓度经二次多项式给出（陆地 900 cm$^{-3}$ → $N=313$，海洋 50 cm$^{-3}$ → $N=51$），$\kappa$ 取 0.43（陆）/0.33（海），结果限在 4–16 μm。冰晶有效直径用 Sun &amp; Rikus：$I$ 为云内含冰量（g m$^{-3}$），$f_s(T)=1.2351+0.0105(T-273.16)$ 是温度修正，结果限在 30–155 μm。注意这里的水含量是<strong>云内</strong>值，即格点平均值除以云量，而不是格点平均值本身。
+</div>
+<div class="eq">$$\tau_l=\mathcal L\left(a_\nu+\frac{b_\nu}{r_{e,l}}\right),\quad \omega_l=1-c_\nu-d_\nu r_{e,l},\quad g_l=e_\nu+f_\nu r_{e,l}$$</div>
+<div class="eq">$$\tau_i=\mathcal I\left(\alpha_{0,\nu}+\frac{\alpha_{1,\nu}}{D_{e,i}}\right),\quad \omega_i=1-\big[\beta_{0,\nu}+D_{e,i}(\beta_{1,\nu}+D_{e,i}(\beta_{2,\nu}+D_{e,i}\beta_{3,\nu}))\big],\quad g_i=\min(1,\;\gamma_{0,\nu}+\dots)$$</div>
+<div class="phys">
+液云用 Slingo（1989）、冰云用 Fu（1996）：消光随路径增大、随粒径减小而增强，吸收（$1-\omega$）随粒径增大而增强。$\mathcal L=10^3q_l\Delta p/g$、$\mathcal I=10^3q_i\Delta p/g$ 是云内水路径，<strong>单位 g m$^{-2}$</strong>（$q_l,q_i$ 以 kg/kg 计），不是 kg m$^{-2}$。液冰共存时 $\tau=\tau_l+\tau_i$，$\omega$ 按 $\tau$ 加权、$g$ 按 $\omega\tau$ 加权。长波云光学厚度为 $\tau^{\mathrm{LW}}=1.66[\kappa_l(r_{e,l})\mathcal L+\kappa_i(D_{e,i})\mathcal I]$，质量吸收系数分别取 Lindner–Li（2000）与 Fu et al.（1998）的多项式，1.66 为漫射因子。
+</div>
+
+<h2>2.7 分子散射与气溶胶</h2>
+<div class="eq">$$\tau_{\mathrm{Ray}}=\sum_{k=0}^{5}r_{\nu,k}\,\mu_0^{\,5-k}\ (\nu=1,2,3),\qquad \tau_{\mathrm{Ray}}=\sum_{k=0}^{5}r_{\nu,k}\,(1-\mu_0)^{\,5-k}\ (\nu=4,5,6)$$</div>
+<div class="phys">
+Rayleigh 散射光学厚度用五次多项式参数化，两个短波求解器的自变量不同：波段 1–3 用 $\mu_0$，近红外波段用 $1-\mu_0$。多项式给的是整柱值，层值再乘该层的 $\sigma$ 厚度。气溶胶则来自 Tegen 气候态的六类气溶胶光学性质；本论文实验用 $10^{-5}$ 的均匀光学厚度代替气候态（这一简化在正文中明确写出）。
+</div>
+
+<h2>2.8 辐射加热率</h2>
+<div class="eq">$$\left(\frac{\partial T}{\partial t}\right)_{\mathrm{rad}}=-\frac{g}{c_{p,d}\,\Delta p_k}\Big[F_{\mathrm{net}}(k{+}\tfrac12)-F_{\mathrm{net}}(k{-}\tfrac12)\Big],\qquad F_{\mathrm{net}}=F^\downarrow-F^\uparrow$$</div>
+<div class="phys">
+净通量向下为正，若某层底净通量小于层顶，说明能量留在层内，加热为正。$c_{p,d}=1004.7$ J kg$^{-1}$ K$^{-1}$ 是<strong>干空气</strong>比热，模式就用它把通量散度换成温度倾向；若用湿空气比热，差异可达 0.6%。短波、长波分别计算后再相加。
+</div>
+
+<h2>2.9 可微分重写与长波查表的处理</h2>
+<div class="original">
+The arithmetic of the original is followed operation by operation: polynomials are evaluated by Horner's scheme, divisions appear in the same sequence, and the clamping of intermediate quantities is kept. Each routine keeps the vertical index order of its Fortran counterpart, so that recurrences run in the same sequence.
+</div>
+<div class="translation">
+重写严格遵循原来的算术：多项式用 Horner 法，除法顺序一致，中间量的截断保留；每个例程保持 Fortran 的垂直索引顺序，使递推按同样的次序进行。公开接口按模式习惯令第 1 层为大气顶，在 Fortran 例程自地面向上递推的地方做翻转。批处理时"所有柱的同一层"是一次张量运算，因此 GPU 能同时处理大量柱。
+</div>
+<div class="phys">
+一次反向传播给出标量输出（例如某柱地表下行短波通量）对所有输入（各层温度、湿度、臭氧、云量与云光学量、地表反照率、天顶角）的导数，这就是向量–雅可比积；要对多个输出求导，则需每个输出各做一次反向传播。
+</div>
+<div class="eq">$$x=1.66\,\tau,\qquad z=\frac{x}{b+x},\qquad b=3.597,\qquad \text{表存 }e^{-bz/(1-z)}=e^{-x},\qquad z\text{ 取间隔 }2\times10^{-4}\text{ 的网格}$$</div>
+<div class="phys">
+长波每个 $g$ 点的层吸收率 $1-e^{-x}$ 从 5001 项的表中读取。查表使通量成为光学厚度的阶跃函数：$z$ 不跨格点，通量不变；跨格点则跳变，吸收率最大跳变 $1-e^{-b\Delta z/(1-\Delta z)}\approx7.2\times10^{-4}$（$\Delta z=2\times10^{-4}$）。<strong>正向保留查表</strong>（所以通量与 Fortran 一致），<strong>反向对表所代表的连续函数 $e^{-x}$ 求导</strong>，因此长波导数是"把表换成连续函数后的方案"的导数，精确到表的分辨率，约几个百分点；对皮肤温度这类不进入光学厚度的输入，导数则是严格的（第 6 章图 8 给出量化）。
+</div>
+<div class="original">
+The package also contains the model's radiation interface, which prepares the inputs of both schemes as the model does: half-level temperatures, the curvature-corrected zenith angle, the security limits on humidity and cloud, the condensate in cloud, the cloud optical properties and the gases as mass mixing ratios. A test compares its fluxes with those of the schemes run through the thin driver of the experiments of this paper, which follows the same conventions.
+</div>
+<div class="translation">
+软件包还包含模式的辐射接口，按模式的方式为两个方案准备输入：半层温度、曲率修正后的天顶角、湿度与云的安全限值、云内凝结物、云光学性质以及质量混合比形式的气体。有测试把它的通量与本文实验所用的轻量驱动算出的通量对比，两者遵循同一套约定。
 </div>
 
 <div class="chapter-nav">
-<a href="ch01_intro.html">← 第一章：引言</a>
-<a href="ch03_verification.html">第三章：数值验证 →</a>
+<a href="ch01_intro.html">← 上一章：引言</a>
+<a href="../index.html">目录</a>
+<a href="ch03_verification.html">下一章：数值验证 →</a>
 </div>
 </div>
-
-</body></html>
+</body>
+</html>

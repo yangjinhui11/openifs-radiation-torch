@@ -1,62 +1,50 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<head><meta charset="UTF-8"><title>第九章 总结与展望 | 可微分辐射参数化讲义</title>
+<head><meta charset="UTF-8"><title>第九章 结论与下一步 | openifs-radiation-torch 讲义</title>
 <link rel="stylesheet" href="style.css">
 <script>window.MathJax={tex:{inlineMath:[["$","$"]],displayMath:[["$$","$$"]],processEscapes:true},svg:{fontCache:"global"}};</script>
 <script src="../mathjax/tex-svg.js" id="MathJax-script" async></script>
 </head><body>
+
 <div class="slide">
-<h1>第九章 总结与展望（Conclusions）逐段精读</h1>
+<h1>第九章 结论与下一步</h1>
 
-<h2>9.1 主要贡献回顾</h2>
+<h2>9.1 论文最终给出的四个结论</h2>
 <div class="original">
-We have reformulated the ECMWF OpenIFS broadband radiation parameterization—both the six-band shortwave scheme and the RRTM-G longwave scheme—as a differentiable computation. Verification against a reference library compiled from the unmodified Fortran source confirms bit-exact agreement: the maximum absolute difference across all twelve shortwave calculation stages is below 10⁻¹⁴, with several stages bitwise identical, under both synthetic and ERA5-driven atmospheric conditions.
+We have rewritten the two radiation schemes that OpenIFS 48r1 runs without ecRad ... as PyTorch tensor operations that follow the Fortran arithmetic operation by operation. The result, openifs-radiation-torch, computes fluxes on batches of atmospheric columns on a GPU and provides the derivative of any flux with respect to any input by automatic differentiation.
 </div>
 <div class="translation">
-我们将ECMWF OpenIFS宽带辐射参数化——包括六波段短波方案和RRTM-G长波方案——重构为可微分计算。对照从未修改Fortran源代码编译的参考库验证确认了逐位精确一致：在合成和ERA5驱动的大气条件下，全部十二个短波计算阶段的最大绝对差异低于10⁻¹⁴，其中若干部段逐位相同。
+作者把 OpenIFS 48r1 在不用 ecRad 时运行的两个辐射方案——Morcrette 六波段短波与 16 波段 RRTM-G 长波——按 Fortran 算术逐运算改写为 PyTorch 张量运算，得到 openifs-radiation-torch：在 GPU 上成批计算大气柱通量，并能用自动微分求任意通量对任意输入的导数。
 </div>
-<div class="purpose">
-结论第一段重申<strong>方法贡献</strong>：完整重构（SW+LW）+ 逐位验证（合成+ERA5）。这是论文的技术基础——没有bit-exact验证，后续的梯度分析和参数校准就失去了可信度。</div>
-
-<h2>9.2 两大应用类别</h2>
-<div class="original">
-The resulting automatic gradients enable two classes of application that the original Fortran code cannot support without a hand-coded adjoint. First, gradient-based sensitivity analysis: a single backward pass yields the per-column radiative sensitivities at a cost comparable to one forward evaluation, and the global sensitivity fields computed on the ERA5 grid are physically plausible and directionally consistent with the established radiative-feedback framework. Second, gradient-based parameter calibration: controlled-recovery experiments demonstrate that identifiable parameters—surface albedo and cloud fraction—are recovered to machine precision, that a six-band cloud-optics scaling exposes a physical identifiability limit of the broadband observation, and that the gradient method becomes the only tractable option when the parameter dimension exceeds approximately four.
-</div>
-<div class="translation">
-所产生的自动梯度支持原始Fortran代码在手写伴随缺失时无法实现的两大类应用。第一，基于梯度的敏感性分析：单次反向传播给出完整辐射雅可比，全球敏感性场物理上合理且与已建立的辐射反馈框架方向一致。第二，基于梯度的参数校准：受控恢复实验证明可辨识参数恢复到机器精度。
-</div>
-
 <div class="result">
-<strong>三大贡献总结：</strong>
 <ol>
-<li><strong>首个业务级可微分+逐位精确的辐射参数化</strong>——同时实现物理保真、可微分、GPU可移植</li>
-<li><strong>全球敏感性场</strong>——首次从业务级参数化计算精确的全球辐射梯度，揭示水汽间接反馈</li>
-<li><strong>梯度参数校准</strong>——证明Fortran无法解决的逆问题可被解决，定位了参数维度~4的实用性边界</li>
+<li><strong>通量一致</strong>：与 OpenIFS 48r1 Fortran 代码相比，短波例程一致到入射通量的 $5\times10^{-13}$，短波通量到 $2\times10^{-8}$ W m$^{-2}$，长波通量到 $7\times10^{-13}$ W m$^{-2}$，2700 个 ERA5 柱逐层、晴空与有云。</li>
+<li><strong>导数可信</strong>：短波与中心差分的相对误差在 $10^{-11}$–$10^{-7}$；长波皮肤温度同样如此，其余输入的导数属于"把查表换成连续函数的方案"，精确到表分辨率（几个百分点）。曾使湿度导数和有云导数失效的两处反向传播缺陷已修复，检查全部输入的测试留在仓库中。</li>
+<li><strong>导数可用</strong>：259200 柱的敏感性场（正向加反向共 647 s，一块 A100 80 GB）显示，地表短波对地表湿度的依赖比对地表温度强约五个量级（白昼柱中位比 $10^5$），OLR 对皮肤温度的敏感性从最干柱的 1.6 降到最湿柱的 0.4 W m$^{-2}$ K$^{-1}$；参数可由梯度极小化恢复（反照率、云量到 $10^{-5}$ 以内），观测约束不足的参数会由其小梯度暴露出来，而成本不随参数个数增长。</li>
+<li><strong>性能有明确定位</strong>：一块 A100 上，短波单柱 4.6 s、T42 的 8192 柱 4.7 s，Fortran 单核同样柱数 4.0 s；长波同柱数 1.09 s。固定开销决定小规模表现，柱数增大后 GPU 才体现优势。</li>
 </ol>
 </div>
 
-<h2>9.3 未来方向</h2>
+<h2>9.2 下一步工作</h2>
 <div class="original">
-The natural next steps are a rigorous, vertically resolved quantitative comparison against published radiative-feedback kernels, and calibration against real (rather than synthetic) observations—for example, cloud optical properties against CERES or surface flux measurements.
+The next steps are a comparison of the sensitivity fields with published radiative feedback kernels after averaging over a seasonal cycle, and a calibration against observed fluxes, for which the treatment of model and observational error is the open question.
 </div>
 <div class="translation">
-自然的下一步是对已发表的辐射反馈核进行严格的逐层定量比较，以及针对真实（而非合成）观测的校准——例如将云光学属性对CERES或地面通量测量进行校准。
+下一步：一是把敏感性场在季节循环上平均后与已发表的辐射反馈核比较；二是用观测通量做校准，其中模式误差与观测误差的处理是开放问题。
+</div>
+<div class="phys">
+为什么这两步是自然延伸？目前的敏感性场是单时次的瞬时量，与气候反馈核之间隔着"逐层导数 + 季节平均"这一步；目前的校准是自生成数据，与真实应用之间隔着误差建模。除此之外，把重写扩展到 ecRad 还涉及 McICA 采样条件下的导数问题（见第 8 章），属于另一项独立工作。
 </div>
 
-<div class="purpose">
-两个明确的未来方向：<strong>(1)</strong> 与Soden (2008)等已发表的反馈核做逐层定量比较——本文只做了定性一致性检查；<strong>(2)</strong> 用真实观测校准——本文用的是合成观测（受控恢复实验），真实观测会有模型误差和噪声。
-</div>
-
-<h2>9.4 核心启示</h2>
-<div class="phys" style="font-size:1.1em">
-<p>这篇论文证明了一个深刻的事实：<strong>物理方程本身没有变</strong>——每一个叠加层递推、每一个Pade系数、每一个Delta-Eddington修正都与Fortran原始代码完全相同。改变的只是"执行物理方程的载体"：从Fortran的编译循环变成了PyTorch的张量操作图。</p>
-<p>但这个载体改变带来了三种全新的能力——自动微分、GPU加速、梯度优化——而这三种能力恰好是辐射反馈分析和物理参数标定最需要的。</p>
-<p><strong>物理是永恒的，计算工具在进化。用新工具重新表达老物理，可以释放全新的科学价值。</strong></p>
+<h2>9.3 数据与代码</h2>
+<div class="phys">
+可微分方案、参考库构建脚本、实验驱动和绘图脚本在 Figshare（DOI 10.6084/m9.figshare.33477025）与开发仓库 <code>github.com/yangjinhui11/openifs-radiation-torch</code>（标签 <code>v0.2-revision</code>）公开；ERA5 输入来自 Copernicus Climate Data Store，生成命令在仓库中。仓库测试包含例程级比较（表 2）以及长波导数、辐射接口的检查，可在有参考库的环境中重跑。
 </div>
 
 <div class="chapter-nav">
-<a href="ch08_discussion.html">← 第八章：讨论</a>
+<a href="ch08_discussion.html">← 上一章：讨论</a>
 <a href="../index.html">返回目录</a>
 </div>
 </div>
-</body></html>
+</body>
+</html>

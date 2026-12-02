@@ -1,47 +1,62 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<head><meta charset="UTF-8"><title>第八章 讨论 | 可微分辐射参数化讲义</title>
+<head><meta charset="UTF-8"><title>第八章 讨论：一致性的含义、局限与 ecRad 的关系 | openifs-radiation-torch 讲义</title>
 <link rel="stylesheet" href="style.css">
 <script>window.MathJax={tex:{inlineMath:[["$","$"]],displayMath:[["$$","$$"]],processEscapes:true},svg:{fontCache:"global"}};</script>
 <script src="../mathjax/tex-svg.js" id="MathJax-script" async></script>
 </head><body>
+
 <div class="slide">
-<h1>第八章 讨论（Discussion）逐段精读</h1>
+<h1>第八章 讨论：一致性的含义、局限与 ecRad 的关系</h1>
 
-<h2>8.1 物理梯度 vs 学习代理</h2>
+<h2>8.1 "一致到舍入误差"这句话的边界</h2>
 <div class="original">
-A central distinction between the present approach and neural-network emulators is the nature of the gradients they provide. An emulator approximates the input–output mapping; its gradients are derivatives of the learned surrogate, which may differ substantially from the true physical sensitivities, particularly for variables or atmospheric states underrepresented in the training data. In contrast, the automatic gradients obtained from the reformulated scheme are the exact derivatives of the governing radiative transfer equations.
+The fluxes of the reformulated schemes agree with those of the Fortran code to round-off in every case tested: to within $2\times10^{-8}$ W m$^{-2}$ for the shortwave and $7\times10^{-13}$ W m$^{-2}$ for the longwave, at every level of 2,700 ERA5 columns in clear and cloudy sky. This is a stronger statement than the earlier tests of the reformulation supported, and it was reached only by comparing case by case with a reference built in the model's own configuration.
 </div>
 <div class="translation">
-本方法与神经网络模拟器之间的核心区别在于它们提供的梯度的性质。模拟器近似输入-输出映射；其梯度是学习代理的导数，可能与真实物理敏感度大不相同——特别是在训练数据中代表性不足的变量或大气状态下。相比之下，重构方案的自动梯度是辐射传输支配方程的精确导数。
+重写方案的通量在所有测试情形中与 Fortran 一致到舍入误差：短波 $2\times10^{-8}$、长波 $7\times10^{-13}$ W m$^{-2}$，2700 个 ERA5 柱的每一层，晴空与有云皆然。这比此前测试能支持的结论更强，而它是靠在模式自身配置下构建参照、逐例比较才达到的。
+</div>
+<div class="phys">
+讨论部分坦承了达到这一点之前漏掉的四类缺陷（输入单位与垂直顺序、参考库非默认系数、只在最终通量上显形的错误、被放松的测试容差），以及长波导数的两处反向传播错误（未取分支中负底数的分数次幂、云重叠分数的原位组装）。<strong>这些披露的意义在于</strong>：读者由此知道"一致到舍入误差"不是移植的自然结果，而是完整验证协议的结果；初稿甚至没有在有云和湿度上检查过导数。
 </div>
 
+<h2>8.2 导数的价值与代价</h2>
+<div class="phys">
+短波方案对输入是光滑的，导数完全由算术决定，与中心差分的相对误差在 $10^{-11}$–$10^{-7}$（导数本身不在舍入量级时）。长波则因查表而只能给到"表所逼近的连续函数"的导数，代价是几个百分点；皮肤温度不受影响。若改用神经网络代理模型，得到的是网络的导数，其误差在训练集稀疏的状态上最大——这是第三条路相对第一条路的本质差别。
+</div>
+
+<h2>8.3 局限性（正文逐条列出，讲义对应解释）</h2>
+<div class="result">
+<ul>
+<li><strong>瞬时性</strong>：所有结果都是 2024-01-01 00 UTC 一个时次、一种反照率和气溶胶光学厚度下的值，CRE 未做昼夜平均；敏感性图不是气候反馈核。</li>
+<li><strong>长波导数的定义</strong>：对温度、湿度、气体与云性质的导数属于"把透过率表换成连续函数的方案"，精确到表分辨率（约几个百分点）；通量本身保留查表。</li>
+<li><strong>校准的受控性</strong>：目标通量由方案自生成，只检验优化器与导数，不检验对模式误差和观测噪声的稳健性；第 1 波段的例子说明观测量决定参数可识别性。</li>
+<li><strong>运算结构未变</strong>：每层每波段仍是顺序运算，小批量时固定开销占主导（第 5 章）。</li>
+<li><strong>研究对象</strong>：属于 <code>LECSRAD=.FALSE.</code> 的经典包，不是 ecRad；两套包通量不同，本文任何数字都不是关于 ecRad 的陈述。</li>
+</ul>
+</div>
+
+<h2>8.4 与 ecRad 的关系（修改稿新增）</h2>
+<div class="original">
+The schemes studied here belong to the package that OpenIFS runs with LECSRAD = .FALSE., not to ecRad: the two packages give different fluxes, and none of the numbers in this paper is a statement about ecRad. Extending the reformulation to it is a separate undertaking, because its solvers and its Monte Carlo cloud sampling would have to be reformulated as well, and the derivatives would then be conditional on the sampled sub-columns.
+</div>
+<div class="translation">
+本文研究的方案属于 <code>LECSRAD=.FALSE.</code> 时运行的包，不是 ecRad：两套包给出不同的通量，本文任何数字都不是关于 ecRad 的陈述。把重写扩展到 ecRad 是另一项工作：它的求解器和 Monte Carlo 云采样同样需要重写，而那时的导数将以采样到的子列为条件。
+</div>
 <div class="purpose">
-本段讨论论文方法的<strong>科学定位</strong>——与NN模拟器路线的对比。核心论点：NN的梯度是"学出来的近似"（在训练数据外可能严重失真），而本文的梯度是"精确推导出来的"（因为是同一组物理方程的精确导数）。这对于云-辐射反馈分析至关重要——反馈核的精度直接影响气候敏感度估计。</div>
-
-<h2>8.2 可微分大气物理的展望</h2>
-<div class="original">
-The reformulated radiation parameterization is the first production-grade component of an atmospheric model that is simultaneously differentiable and bit-exact with its Fortran origin. A natural extension is to apply the same reformulation strategy to the remaining parameterizations—turbulent mixing, moist convection, cloud microphysics, and gravity-wave drag—so that the entire physics package becomes differentiable.
-</div>
-<div class="translation">
-重构的辐射参数化是大气模式中首个同时具备可微分性和与Fortran原始代码逐位精确一致的业务级组件。自然的扩展是将同样的重构策略应用于其余参数化——湍流混合、湿对流、云微物理和重力波拖曳——使整个物理包变为可微分。
+这一段回答"为什么只移植经典包"：两者功能重叠、互相替代，通量不同，结论不能互用；方法可以迁移，但 McICA 带来随机采样条件下的导数问题。把这一点写清楚，比笼统声称"覆盖 OpenIFS 辐射"更严谨，也为后续工作划出了确切的技术问题。
 </div>
 
-<div class="purpose">
-本段描绘<strong>远景蓝图</strong>：辐射只是物理包的一个组件。如果湍流、对流、云微物理、重力波都变成可微分的，就能实现端到端的梯度标定——这是传统伴随模式几十年未实现的目标。
-</div>
-
-<h2>8.3 校准实验的含义</h2>
-<div class="original">
-The controlled-recovery experiments demonstrate three points. First, when the target parameters are identifiable, the gradient-based optimization recovers them to machine precision. Second, when the parameters are not identifiable, the method converges to a low loss without recovering the truth, thereby diagnosing the ill-posedness rather than masking it. Third, the dimension-scaling analysis shows that the gradient method becomes the only tractable option for parameter dimensions exceeding approximately four.
-</div>
-<div class="translation">
-受控恢复实验证明了三点。第一，当目标参数可辨识时，梯度优化将它们恢复到机器精度。第二，当参数不可辨识时，方法收敛到低损失但无法恢复真值——从而诊断了问题的不适定性而非掩盖它。第三，维度缩放分析表明梯度方法在参数维度超过约四时成为唯一可行选项。
+<h2>8.5 在模式中的用法</h2>
+<div class="phys">
+只要模式状态能在 Python 中取得，重写方案就可以替换 Fortran 方案：作为敏感性研究的柱模式、变分或机器学习同化系统中的可微观测算子、或用于对观测通量校准方案参数。最后一类用途需要的不只是对状态的导数，还需要对云光学和气体吸收参数化中几十个参数的导数——它们由同一机制给出。把这种做法推广到模式其余物理过程，就能得到整体可微的物理包；辐射是其中最贵、也最常被需要求导的部分。
 </div>
 
 <div class="chapter-nav">
-<a href="ch07_calibration.html">← 第七章：校准</a>
-<a href="ch09_conclusions.html">第九章：总结 →</a>
+<a href="ch07_calibration.html">← 上一章：参数校准</a>
+<a href="../index.html">目录</a>
+<a href="ch09_conclusions.html">下一章：结论 →</a>
 </div>
 </div>
-</body></html>
+</body>
+</html>

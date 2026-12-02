@@ -1,78 +1,80 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<head><meta charset="UTF-8"><title>第六章 梯度 | 可微分辐射参数化讲义</title>
+<head><meta charset="UTF-8"><title>第六章 导数验证与全球敏感性场（图 7–9） | openifs-radiation-torch 讲义</title>
 <link rel="stylesheet" href="style.css">
 <script>window.MathJax={tex:{inlineMath:[["$","$"]],displayMath:[["$$","$$"]],processEscapes:true},svg:{fontCache:"global"}};</script>
 <script src="../mathjax/tex-svg.js" id="MathJax-script" async></script>
 </head><body>
+
 <div class="slide">
-<h1>第六章 自动微分与全球敏感性场逐段精读</h1>
+<h1>第六章 导数验证与全球敏感性场（图 7–9）</h1>
 
-<h2>6.1 自动微分的优势</h2>
 <div class="original">
-The defining capability of the reformulated scheme is that it provides exact radiative sensitivities via automatic differentiation, rather than the approximate sensitivities obtained from finite-difference perturbation experiments. In the latter approach, computing the sensitivity of the flux field to perturbations in $N_\mathrm{var}$ input variables across $N_\mathrm{lev}$ vertical levels requires $O(N_\mathrm{var} \times N_\mathrm{lev})$ independent forward evaluations; for a 137-level atmosphere with temperature, humidity, ozone, and cloud variables in each layer, this amounts to thousands of evaluations per column. In the differentiable formulation, the vector-Jacobian product for any scalar flux output (e.g., surface downward SW flux, TOA upward LW flux) with respect to all input variables at all levels is obtained in a single backward pass whose cost is comparable to that of one forward evaluation (7.7 s forward vs. 5.0 s backward for the single-column, 6-band calculation on a single CPU thread; on GPU with $N_\mathrm{col} = 32$ columns, each forward-plus-backward evaluation requires approximately 5.3 s, including data transfer).
+The derivatives of the reformulated schemes are checked against central finite differences, $[F(\mathbf{x}+\varepsilon\,\mathbf{e})-F(\mathbf{x}-\varepsilon\,\mathbf{e})]/(2\varepsilon)$, where $\mathbf{e}$ is the unit vector of the input variable that is perturbed. For the shortwave, the test column is the equatorial column of Table 3 with $\mu_0$ prescribed as 0.5 (surface flux 478.9 W m$^{-2}$). The shortwave scheme is a smooth function of its inputs: polynomials, exponentials and ratios, with limits that this column does not reach.
 </div>
 <div class="translation">
-重构方案的决定性能力是通过自动微分提供精确的辐射敏感度，而不是依赖有限差分扰动实验得到近似敏感度。对于任意标量通量输出，所有输入变量和垂直层的 vector-Jacobian product 都可通过一次反向传播获得，其计算代价与一次前向评估相当。
-</div>
-<div class="purpose">
-本段是论文核心卖点的声明：自动微分把多变量、多层的辐射敏感性计算从大量有限差分前向调用，转化为一次前向加一次反向传播。
+导数用中心有限差分 $[F(x+\varepsilon e)-F(x-\varepsilon e)]/(2\varepsilon)$ 核对，$e$ 为被扰动输入方向的单位矢量。短波测试柱取表 3 的赤道柱，$\mu_0$ 指定为 0.5（地表通量 478.9 W m$^{-2}$）。短波方案由多项式、指数与比值构成，在该柱上不触及任何截断，因此是输入的光滑函数。
 </div>
 
-<h2>6.2 梯度正确性验证</h2>
-<img src="../images/fig3_gradient_verification.png" alt="Gradient verification">
-<p class="img-cap">Gradient correctness verification: autograd vs. central finite differences for the clear-sky SW surface flux (ERA5 column, $\mu_0 = 0.5$, 137 levels). (a) Convergence of $\partial F_\mathrm{sfc}/\partial T_k$ at a mid-tropospheric level: the relative error follows the expected $O(\varepsilon^2)$ scaling until round-off dominates at $\varepsilon &lt; 10^{-4}$. (b) Vertical profile of $\partial F_\mathrm{sfc}/\partial T_k$: autograd (red line, all levels) vs. finite differences (blue $\times$, sampled every 5 levels). (c) Convergence of $\partial F_\mathrm{sfc}/\partial \mu_0$, reaching $1.4\times10^{-11}$ relative error at $\varepsilon = 10^{-5}$.</p>
-
-<h2>6.3 SW global sensitivity fields</h2>
-<img src="../images/fig4_global_gradients.png" alt="SW global gradients">
-<p class="img-cap">Global radiation sensitivity fields computed via autograd on 2,070 subsampled columns from the ERA5 0.5&deg; grid (00 UTC 1 January 2024, clear sky with negligible cloud fraction $cc=10^{-6}$, 137 levels). (a) Surface downward SW flux (reference). (b) $\partial F_\mathrm{sfc}/\partial T_\mathrm{sfc}$: small positive sensitivity via pressure-broadening. (c) $\partial F_\mathrm{sfc}/\partial q_\mathrm{sfc}$: negative everywhere, strongest in the humid tropics. (d) $\partial F_\mathrm{sfc}/\partial \mu_0$: uniformly positive, peaking at low latitudes. Divergent colormaps (blue-white-red) are used for signed quantities. An independent finite-difference cross-check at one sample column confirms all three gradients to relative errors at or below $10^{-6}$.</p>
-
-<div class="phys">
-<strong>Physical interpretation of SW sensitivity fields:</strong>
+<h2>6.1 图 7：短波导数——先选对扰动步长，再谈对不对</h2>
+<img src="../images/sw_jacobian.png" alt="图7：短波导数">
+<div class="img-cap">图 7　(a) 中心有限差分相对误差随扰动 $\varepsilon$ 的变化；(b)(c) 地表通量对各层温度、比湿的导数：自动微分（实线）与每隔五层的中心有限差分（叉号）。</div>
+<div class="result">
+(a) 两条曲线分别对应 $\partial F/\partial T_k$（155 hPa 的上对流层层）和 $\partial F/\partial\mu_0$：
 <ul>
-<li><strong>&part;F/&part;q:</strong> negative everywhere, because increased water vapor strengthens near-infrared absorption and reduces surface shortwave flux.</li>
-<li><strong>&part;F/&part;T:</strong> small positive values, reflecting the indirect temperature influence through pressure broadening.</li>
+<li>温度导数很小（$1.76\times10^{-5}$ W m$^{-2}$ K$^{-1}$），因为温度只经 $(T_{\mathrm{ref}}/T)^{0.45}$ 影响水汽吸收量。误差在 $\varepsilon=0.1$ K 时为 $1.2\times10^{-7}$，到 0.01 K 仍同量级；$\varepsilon<10^{-4}$ K 后按 $1/\varepsilon$ 增长，在 $10^{-7}$ K 时达 $3\times10^{-2}$——此时两个通量的差已小于单个通量的舍入误差。</li>
+<li>$\mu_0$ 导数（1116.8 W m$^{-2}$）的误差随 $\varepsilon^2$ 下降：从 $\varepsilon=0.1$ 时的 $6\times10^{-4}$ 降到 $10^{-3}$ 时的 $7\times10^{-8}$，在 $\varepsilon=10^{-5}$ 达最小 $1.2\times10^{-11}$，再小则被舍入噪声主导。</li>
+<li>虚线分别为 $\propto\varepsilon^{-1}$ 与 $\propto\varepsilon^{2}$，用来区分"截断误差主导"与"舍入误差主导"两个区间。<strong>没有这一步，任何"导数对不对"的数字都可能只是步长选错了。</strong></li>
 </ul>
+(b)(c) 剖面：湿度导数比温度导数大 4–6 个量级，最大值 <strong>−121 W m$^{-2}$（kg kg$^{-1}$）</strong> 出现在约 700 hPa，向地表减到 −20、向大气顶减到 $-6\times10^{-6}$。28 个采样层上，与有限差分的相对误差中位数为 $1.3\times10^{-5}$（温度）和 $1.3\times10^{-9}$（湿度）；只有最高的 5 个采样层（4 hPa 以上）超过 $10^{-3}$，那里温度导数本身小于 $6\times10^{-8}$ W m$^{-2}$ K$^{-1}$，差分已是舍入噪声。
 </div>
 
-<h2>6.4 Combined SW+LW feedback kernel</h2>
+<h2>6.2 图 8：长波导数与透过率表</h2>
 <div class="original">
-The sensitivity maps presented above demonstrate the diagnostic capability of the differentiable scheme for the shortwave component. We now extend the analysis to the combined shortwave-plus-longwave feedback kernel by computing both SW and LW radiative sensitivities on the same subsampled ERA5 grid (Figure $\ref{fig:sw_lw_kernel}$).
+When the air temperature of one level at 270 hPa of the column at 60°N rises by $7.5\times10^{-5}$ K from the state of the reanalysis, the OLR rises by $9\times10^{-7}$ W m$^{-2}$, as it does for any smaller change; when the temperature rises by a further $1.5\times10^{-5}$ K, the OLR drops by $5.7\times10^{-4}$ W m$^{-2}$, a thousand times the change that the slope of the flux would give. The Fortran code shows the same step at the same place, to $8.5\times10^{-14}$ W m$^{-2}$.
 </div>
 <div class="translation">
-我们将分析扩展到SW+LW联合反馈核：在同一ERA5 0.5&deg;网格的2,070个抽样列上计算SW和LW辐射敏感度。长波地表温度敏感性从湿热带的约0.4 W m<sup>-2</sup> K<sup>-1</sup>到干燥极地的约2.1 W m<sup>-2</sup> K<sup>-1</sup>。
+60°N 柱 270 hPa 那一层的温度升高 $7.5\times10^{-5}$ K 时，OLR 只增加 $9\times10^{-7}$ W m$^{-2}$（更小的增量也一样）；再升高 $1.5\times10^{-5}$ K，OLR 突然下降 $5.7\times10^{-4}$ W m$^{-2}$，是通量斜率所给变化量的上千倍。Fortran 代码在同一位置出现同样的台阶，差值仅 $8.5\times10^{-14}$ W m$^{-2}$。这是该层 140 个 $g$ 点之一移到了表中的下一项：台阶是方案本身的性质，不是重写引入的。
 </div>
-<img src="../images/global_sw_lw_kernels.png" alt="SW+LW joint kernels">
-<p class="img-cap">Combined SW+LW feedback kernel computed via automatic differentiation on the same 2,070 subsampled ERA5 columns (00 UTC 1 January 2024, clear sky, 137 levels). Divergent colormaps (blue-white-red, red positive) are used for signed sensitivities; sequential colormaps are used for flux magnitudes. (a) SW surface downward flux. (b) LW outgoing longwave radiation (OLR). (c) &part;F<sub>SW</sub>/&part;q<sub>sfc</sub>: negative everywhere (water-vapor near-infrared absorption), strongest in the humid subtropics. (d) &part;F<sub>OLR</sub>/&part;T<sub>sfc</sub>: LW Planck feedback, highest in polar regions due to the dry atmospheric window. (e) &part;F<sub>SW</sub>/&part;&mu;<sub>0</sub>: uniformly positive in the daylit hemisphere. (f) &part;F<sub>SW</sub>/&part;T<sub>sfc</sub>: small positive SW temperature sensitivity via pressure-broadening.</p>
-
-<div class="phys">
-<strong>LW Planck反馈的"水汽遮蔽"效应（最重要的发现）：</strong>
-<p>∂F_OLR/∂T_sfc（仅扰动地面温度、保持大气温度不变）的范围0.4-2.1 W/m²/K，远小于黑体导数4σT³（~5-6 W/m²/K）。</p>
+<img src="../images/lw_jacobian.png" alt="图8：长波导数">
+<div class="img-cap">图 8　(a) OLR 随该层温度变化的台阶（重写与 Fortran）；(b) OLR 对各层温度的导数（实线为自动微分，叉号为光滑函数的有限差分）；(c)(d) 温度与湿度导数的相对误差分布：光滑函数（实心）与查表方案大扰动（空心）。</div>
+<div class="result">
+导数分三类，结论各不相同：
 <ul>
-<li><strong>原因</strong>：只有通过大气红外窗区(8-12μm)逃逸的那部分地面发射才能直接调制OLR。其余被温室气体吸收重发射</li>
-<li><strong>极地高（~1.5）</strong>：极地大气干燥→窗区透明→地面温度变化高效传递到TOA</li>
-<li><strong>热带低（~0.9）</strong>：热带大气更湿→窗区水汽连续吸收更强→地面贡献被遮蔽</li>
+<li><strong>皮肤温度</strong>不进入光学厚度，导数严格成立：$\partial\mathrm{OLR}/\partial T_{\mathrm{sfc}}$ 与 $10^{-3}$ K 中心差分的相对误差在 $6.3\times10^{-13}$ 到 $5.3\times10^{-11}$ 之间；其值从湿润赤道柱的 0.64 到 45°N 干柱的 1.60 W m$^{-2}$ K$^{-1}$，远低于 $4\sigma T^3$，因为大部分地表辐射被大气吸收。</li>
+<li><strong>各层温度与湿度</strong>进入光学厚度，返回的是"把表换成指数函数后的方案"的导数。对那个光滑函数做有限差分，误差中位数为 $3.4\times10^{-10}$（温度）与 $1.4\times10^{-7}$（湿度）（图中实心直方图），说明链上其他运算的导数都正确；查表本身带来的偏差中位数约 0.5%（温度）、0.1%（湿度），最大约 6%。</li>
+<li><strong>直接对查表方案做差分</strong>只能核对到表的分辨率：用 1 K 和三分之一湿度的扰动、对四个基准偏移平均，89%（温度）与 72%（湿度）的层–柱组合的差分与返回导数相差在 10% 以内，中位偏差约 2% 和 4%（空心直方图）。同样原因，八根柱的 OLR 在查表方案与光滑函数之间最多差 <strong>0.38 W m$^{-2}$</strong>（约 0.13%）。</li>
 </ul>
-<p><strong>科学意义：</strong>这个效应在逐线积分计算中已知，但简化的核表格假设固定透过率，无法捕捉这种状态依赖性。可微分方案天然区分"只变地面温度"（surface-only）和"整柱均匀升温"（uniform warming）两种反馈——这正是辐射反馈分析中的一个关键区分。</p>
+(b) 剖面形态也合理：$\partial\mathrm{OLR}/\partial T_k$ 介于 $-3.4\times10^{-5}$ 与 0.17 W m$^{-2}$ K$^{-1}$，在约 800 hPa 最大，柱顶有次峰，200 hPa 与 1 hPa 附近最小；$\partial\mathrm{OLR}/\partial q_k$ 介于 $-1.3\times10^{4}$ 与 $4.9\times10^{3}$，随高度变号。
 </div>
 
-<div class="note">
-<strong>SW水汽敏感性的空间结构：</strong>极地近零（干燥大气+极夜），副热带最强(-80 W/m²·(kg/kg)⁻¹)——水汽吸收带饱和时增量吸收最大。
+<h2>6.3 图 9：全网格敏感性场</h2>
+<div class="original">
+Forward and backward passes for all 259,200 columns take 647 s for the shortwave and the longwave together on one GPU (an A100 of 80 GB, in batches of 8,192 columns).
 </div>
-
-<div class="note">
-<strong>日/夜分离验证：</strong>LW Planck反馈日间(1.25)=夜间(1.25) W/m²/K——纯热过程不依赖太阳。SW敏感性在极夜半球完全为零。这证明了可微分方案干净地分离了太阳和热辐射的两个物理regime。
+<div class="translation">
+全部 259200 柱的正向加反向传播，短波与长波合计在一块 A100 80 GB 上耗时 647 s（每批 8192 柱）。作为批处理正确性的核对，在一个白昼柱（22.1°S、180°E）上重做中心有限差分：温度、湿度、$\mu_0$ 与皮肤温度导数的相对误差分别为 $1.6\times10^{-8}$、$3\times10^{-10}$、$1.8\times10^{-10}$ 与 $1.5\times10^{-6}$。
 </div>
-
+<img src="../images/global_sensitivities.png" alt="图9：全球敏感性场">
+<div class="img-cap">图 9　(a) 地表短波通量对地表比湿的导数除以大气顶入射（夜侧灰色）；(b) OLR 对皮肤温度的导数；(c)(d) 两个敏感性随柱水汽含量的分布。</div>
+<div class="result">
+读图细节与数字：
+<ul>
+<li>$\partial F/\partial\mu_0$ 在白昼网格上恒正，383–1273 W m$^{-2}$，晴空且太阳较高处最大（本图未画出，见正文）。</li>
+<li>(a) 湿度导数为负，除以入射后几乎只由柱水汽决定：(c) 中柱水汽 <2 kg m$^{-2}$ 时中位数为 −0.44（每 kg kg$^{-1}$），10 kg m$^{-2}$ 时 −0.10，50 kg m$^{-2}$ 时 −0.026——近红外吸收趋于饱和。原始值在全球介于 −401 与 −0.4 W m$^{-2}$ 之间，平均 −45.1；温度导数只有 $2\times10^{-6}$ 到 $1.4\times10^{-3}$ W m$^{-2}$ K$^{-1}$。</li>
+<li>恒温相对湿度增暖时 $\mathrm d(\ln q)/\mathrm dT\approx6\times10^{-4}$ K$^{-1}$（285 K 附近的 Clausius–Clapeyron），仅经湿度一项就使地表短波减少约 <strong>0.027 W m$^{-2}$ K$^{-1}$</strong>，约为温度直接项（$5\times10^{-4}$）的 50 倍。</li>
+<li>(b)(d) OLR 对皮肤温度的导数介于 0.36（热带湿润区）与 2.35 W m$^{-2}$ K$^{-1}$（南极），面积加权平均 1.15；随柱水汽增大而减小：最干柱中位数 1.6，50 kg m$^{-2}$ 时 0.6，70 kg m$^{-2}$ 时 0.4——水汽窗口变得不透明，地表辐射更难直达太空。</li>
+</ul>
+</div>
 <div class="warn">
-<strong>方法论更正（LW向下通量方向Bug）：</strong>在开发云辐射效应验证时，发现 <code>rtrn1a.py</code> 的输出块对<strong>向上和向下通量列表</strong>都应用了同一个 <code>torch.flip</code>。向上通量列表是"从地表往上"构建的（flip后正确→TOA-first）；但向下通量列表已经是"从TOA往下"构建的（flip后反而反了），导致 <code>flux_down[地表面]</code> ≈ 0 W/m²（应为~300-400）。
-<br><br>
-<strong>修复：</strong>只对向上列表 flip，向下列表保持原序；同时填充地表半层值使加热率正确。<strong>关键验证：OLR（flux_up[:,0]）bit-exact不变</strong>（311.52282726 W/m²修复前后完全一致），所以论文所有LW验证结果（基于OLR）不受影响。这个bug之所以长期未发现，是因为之前所有LW结果都只用了OLR，从未消费过 <code>flux_down</code>。
+这些图是某一大气状态下的<strong>瞬时敏感性</strong>，不是气候反馈核（feedback kernel）：后者需要对每一层求导并做季节循环平均。正文明确把两者区分，避免把瞬时图当成气候敏感度估计。
 </div>
 
 <div class="chapter-nav">
-<a href="ch05_performance.html">← 第五章：性能</a>
-<a href="ch07_calibration.html">第七章：校准 →</a>
+<a href="ch05_performance.html">← 上一章：计算性能</a>
+<a href="../index.html">目录</a>
+<a href="ch07_calibration.html">下一章：参数校准 →</a>
 </div>
 </div>
-</body></html>
+</body>
+</html>

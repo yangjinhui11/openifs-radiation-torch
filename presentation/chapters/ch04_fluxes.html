@@ -1,98 +1,100 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<head><meta charset="UTF-8"><title>第四章 ERA5通量 | 可微分辐射参数化讲义</title>
+<head><meta charset="UTF-8"><title>第四章 通量、加热率与云辐射效应（图 1–5） | openifs-radiation-torch 讲义</title>
 <link rel="stylesheet" href="style.css">
 <script>window.MathJax={tex:{inlineMath:[["$","$"]],displayMath:[["$$","$$"]],processEscapes:true},svg:{fontCache:"global"}};</script>
 <script src="../mathjax/tex-svg.js" id="MathJax-script" async></script>
 </head><body>
+
 <div class="slide">
-<h1>第四章 ERA5驱动下的全球物理通量逐段精读</h1>
+<h1>第四章 ERA5 驱动的通量、加热率与云辐射效应（图 1–5）</h1>
 
-<h2>4.1 实验设计</h2>
 <div class="original">
-To demonstrate physical consistency at production scale, we drive the differentiable radiation solver with initial fields from the ERA5 global reanalysis. The analysis at 00 UTC on 1 January 2024 provides temperature, specific humidity, ozone, logarithm of surface pressure, and cloud fields on the 137-level ECMWF hybrid vertical grid (L137). All fields are interpolated to a common 0.5° grid (259,920 points) using the ECMWF MIR interpolation library.
+The schemes are driven by the ERA5 reanalysis at 00 UTC on 1 January 2024 ... interpolated ... to a regular grid with 0.25° in latitude and 1° in longitude (720 × 360 points, 259,200 columns); ... CO2 at 348 ppmv, passed to both schemes as the corresponding mass mixing ratio ... a uniform surface albedo of 0.15 ... an aerosol optical depth of $10^{-5}$ and, where not stated otherwise, clear sky. ... As in the model, the shortwave scheme receives the angle corrected for the Earth's curvature and the fluxes keep the geometric insolation.
 </div>
 <div class="translation">
-为展示生产规模的物理一致性，我们用ERA5全球再分析的初始场驱动可微分辐射求解器。2024年1月1日00 UTC的分析提供了137层ECMWF混合垂直网格上的温度、比湿、臭氧、地面气压对数和云场。所有场使用ECMWF MIR插值库插值到共同的0.5°网格（259,920点）。
+实验用 2024 年 1 月 1 日 00 UTC 的 ERA5 再分析驱动两个方案，137 层，插值到纬度 0.25°、经度 1° 的规则网格（720×360 = 259200 柱）。辐射配置固定：CO$_2$ 为 348 ppmv 并按对应质量混合比传给两个方案，甲烷和氧化亚氮取现代值，地表反照率统一 0.15（漫射与直射相同），气溶胶光学厚度 $10^{-5}$，未特别说明时为晴空。与模式一致，短波方案接收曲率修正后的天顶角，而通量保留几何入射。
 </div>
-<div class="purpose">
-本段确立实验的<strong>真实性</strong>：不是用简化的合成大气，而是用真实的ERA5再分析数据。259,920列×137层的规模相当于业务预报的分辨率——证明方案在<strong>生产规模</strong>下能产生物理合理的结果。
+<div class="note">
+四个柱在 180°E 经线上（60°N、45°N、赤道、60°S），此时均为白昼，$\mu_0$ 从 0.12 到 0.92。所有分布图都在<strong>全部 259200 柱</strong>上计算，不再是 2700 柱的抽样子集；晴空指云量为零且光学性质取方案对无云格的缺省值（$\tau=0,\omega=1,g=0$），不留残余云量。
 </div>
 
-<h2>4.2 四区域通量廓线</h2>
-<img src="../images/fig1_flux_profiles.png" alt="Flux profiles">
-<p class="img-cap">图1：四个气候区域的辐射通量和加热率。蓝=70°N，绿=45°N，红=赤道，紫=70°S。</p>
-
-<div class="phys">
-<strong>逐面板解读：</strong>
+<h2>4.1 图 1：四个柱的状态与加热率</h2>
+<img src="../images/fig1_flux_profiles.png" alt="图1：四个柱的状态与加热率">
+<div class="img-cap">图 1　(a) 温度；(b) 比湿（对数横轴）；(c) 臭氧质量混合比；(d) 短波加热率；(e) 长波（实线）与长短波之和（虚线）加热率。蓝 60°N、绿 45°N、红赤道、紫 60°S。</div>
+<div class="result">
+读图细节：
 <ul>
-<li><strong>(a) 温度</strong>：赤道300K，南极268K——32K差异直接影响长波发射（Planck函数∝T⁴）</li>
-<li><strong>(b) 短波向下通量</strong>：极地两列为零（极夜，μ₀=0），赤道~840 W/m²</li>
-<li><strong>(c) 长波向上通量(OLR)</strong>：从南极222 W/m²递增到赤道290 W/m²——符合Planck函数温度依赖</li>
-<li><strong>(e) 短波加热率</strong>：赤道低对流层增温>2 K/天（水汽近红外吸收），极地为零</li>
-<li><strong>(f) 长波加热率</strong>：所有区域对流层上层冷却~-3 K/天（温室气体向太空发射红外）</li>
-<li><strong>(g) 净加热率</strong>：低层增温+上层冷却=偶极结构→驱动对流不稳定</li>
+<li>(a) 温度：赤道柱（红）对流层顶最冷最高（约 100 hPa、190 K），60°N（蓝）在 200–300 hPa 出现冬季中纬度的温度逆增结构；地表温度 60°N 274.1 K、45°N 275.5 K、赤道 301.7 K、60°S 276.8 K。</li>
+<li>(b) 比湿用对数轴，才能同时看清平流层的 $10^{-6}$ 与近地表的 $10^{1}$ g kg$^{-1}$：赤道地表 17.23 g kg$^{-1}$，45°N 只有 2.44 g kg$^{-1}$。</li>
+<li>(c) 臭氧：60°N 的臭氧柱总量最大（448 DU），峰值在 10–20 hPa；赤道柱臭氧总量最小（235 DU），但峰值位置更高。这决定了 (d) 中平流层短波加热的强度与高度。</li>
+<li>(d) 短波加热率：对流层内不超过 3.2 K d$^{-1}$，在约 1 hPa 处赤道柱达 31.3 K d$^{-1}$——臭氧在 Hartley–Huggins 带吸收紫外所致；60°N 因太阳高度低、臭氧多，平流层加热峰值比赤道小。</li>
+<li>(e) 长波冷却：1000–100 hPa 平均 $-1.4$ K d$^{-1}$，最大冷却 $-12.5$ K d$^{-1}$ 也出现在约 1 hPa（15 μm 的 CO$_2$ 与臭氧带）。对流层净加热（虚线）在四根柱上均为负，平流层则短波增暖与长波冷却量级相当。</li>
 </ul>
 </div>
 
-<h2>4.3 与文献对比</h2>
-<div class="original">
-These results are physically consistent with established benchmarks. The tropical clear-sky OLR of 290 W m⁻² falls within the 265–300 W m⁻² range reported for equatorial winter conditions by Kiehl and Trenberth (1997). The global-mean clear-sky planetary albedo of 0.17 agrees with the canonical value of ~0.15–0.18.
-</div>
-<div class="translation">
-这些结果与已建立的基准物理一致。热带晴空OLR 290 W/m²落在Kiehl和Trenberth (1997)报告的赤道冬季265-300 W/m²范围内。全球平均晴空行星反照率0.17与经典值~0.15-0.18一致。
-</div>
-<div class="purpose">
-本段将方案输出与<strong>独立文献基准</strong>对比——证明可微分方案不仅与Fortran一致（第三章），而且与更大的科学社区的观测/理论结果一致。这排除了"代码精确但物理错误"的可能性。</div>
-
-<h2>4.4 全球辐射场</h2>
-<img src="../images/fig4_global_sw_maps.png" alt="Global SW maps" style="max-width:80%">
-<p class="img-cap">图3：全球短波辐射场。259,920列同时计算。日侧在南方（1月南半球夏季）。</p>
-
-<img src="../images/lw_global_maps.png" alt="Global LW maps" style="max-width:80%">
-<p class="img-cap">图3b：全球长波辐射场（晴空）。(a) OLR从极地141到热带316 W/m²。(b) 地面向下LW从85（南极高原）到433 W/m²（热带）。</p>
-
+<h2>4.2 表 3：四个柱的地表与大气顶通量</h2>
 <div class="result">
-全球平均晴空行星反照率0.17，OLR范围141–316 W/m²——全部在文献基准范围内。
+<table>
+<tr><th>量</th><th>60°N</th><th>45°N</th><th>赤道</th><th>60°S</th></tr>
+<tr><td>$\mu_0$（几何余弦）</td><td>0.119</td><td>0.372</td><td>0.919</td><td>0.800</td></tr>
+<tr><td>地表下行短波（W m$^{-2}$）</td><td>90.2</td><td>377.2</td><td>965.9</td><td>888.0</td></tr>
+<tr><td>大气顶上行短波（W m$^{-2}$）</td><td>39.6</td><td>95.7</td><td>176.4</td><td>171.5</td></tr>
+<tr><td>行星反照率</td><td>0.24</td><td>0.19</td><td>0.14</td><td>0.16</td></tr>
+<tr><td>OLR（W m$^{-2}$）</td><td>227.2</td><td>235.3</td><td>285.5</td><td>249.9</td></tr>
+<tr><td>地表下行长波（W m$^{-2}$）</td><td>223.3</td><td>220.6</td><td>415.6</td><td>238.1</td></tr>
+</table>
 </div>
-
 <div class="phys">
-<strong>地面向下长波通量的物理含义：</strong>热带最大值433 W/m²对应 $\epsilon_\mathrm{atm}\sigma T_s^4$（近黑体低层大气在 $T_s\approx305$ K 的发射），极地最小值85 W/m²对应寒冷、干燥的南极高原大气。注意：地表向上发射（$\sigma T_s^4\approx523$ W/m²）远大于大气向下逆辐射（433 W/m²），净长波冷却驱动地表辐射收支。
+行星反照率介于 0.14 与 0.24 之间，尽管地表反照率一律 0.15：高纬柱的 $\mu_0$ 小、斜程长，Rayleigh 散射使上行份额增大；赤道柱大气较透明，行星反照率反而低于地表反照率。OLR 随温度与对流层上部湿度变化，地表下行长波在湿热的赤道柱最大（415.6 W m$^{-2}$），是近地层水汽温室效应的直接体现。
 </div>
 
-<h2>4.5 云辐射效应（Cloud Radiative Effect）</h2>
-<img src="../images/cloud_radiative_effect_global.png" alt="Cloud Radiative Effect" style="max-width:95%">
-<p class="img-cap">Cloud radiative effect (CRE), defined as the cloudy-minus-clear flux difference, computed with real ERA5 cloud fraction and liquid/ice water content on 2,700 subsampled columns from the 0.5° grid (00 UTC 1 January 2024, 137 levels). Divergent colormaps use red for positive values; panel titles report global means. Gray marks the night hemisphere, where shortwave quantities are undefined; longwave panels are defined globally. The longwave TOA effect is reported as ΔOLR = OLR<sub>cld</sub> − OLR<sub>clr</sub>, so negative values mean clouds reduce OLR. (a) SW CRE at the surface (global mean −99 W m<sup>−2</sup>). (b) LW CRE at the TOA as ΔOLR (global mean −29 W m<sup>−2</sup>). (c) LW CRE at the surface (global mean +28 W m<sup>−2</sup>). (d) Net CRE at the TOA, SW<sub>TOA</sub> + ΔOLR (global mean −128 W m<sup>−2</sup>), dominated by the shortwave component.</p>
-
-<div class="original">
-The verification and global-map results above are all clear sky. We now exercise the full cloudy-sky pathway of both the shortwave and longwave schemes by driving them with the real ERA5 cloud fields—cloud fraction, liquid water content, and ice water content—on the same 0.5° grid. Cloud optical properties are derived from the in-cloud water paths using bulk parameterizations consistent with the OpenIFS simplifications: shortwave cloud optical depth $\tau_\mathrm{SW} \approx 30\,\mathrm{LWP} + 50\,\mathrm{IWP}$ (where LWP and IWP are the layer-integrated liquid and ice water paths in kg m$^{-2}$), and longwave cloud optical depth per band $\tau_\mathrm{LW} \approx 15\,\mathrm{LWP} + 25\,\mathrm{IWP}$ distributed over the cloudy layers. This is a controlled demonstration of the cloudy pathway rather than a full cloud-optics validation; the objective is to confirm that the differentiable scheme reproduces the physically expected cloud radiative effect (CRE) on the global scale.
-</div>
-<div class="translation">
-我们现在用真实ERA5云场（云量、液态水含量、冰水含量）驱动短波和长波方案的完整云天路径。云的光学性质由云内水路径导出。目标是确认可微分方案在全球尺度上重现物理上预期的云辐射效应（CRE）。
-</div>
-
-<div class="purpose">
-这是对审稿人"晴空验证充分，但云天验证缺失"意见的<strong>直接回应</strong>。前面的验证（第3章 bit-exact、第4章全球通量）全是晴空；本节首次展示可微分方案能正确处理真实、水平变化的云场——这是云-辐射反馈分析的前提。
-</div>
-
-<div class="phys">
-<strong>四面板CRE解读（符号约定：所有CRE = 云天 − 晴天）：</strong>
+<h2>4.3 图 3：全球晴空短波场</h2>
+<img src="../images/fig3_clear_sky_sw.png" alt="图3：晴空短波场">
+<div class="img-cap">图 3　(a) 地表下行短波；(b) 大气吸收的短波；(c) 白昼柱的大气透过率随 $\mu_0$ 的分布（蓝线为面积加权中位数）；(d) 行星反照率随 $\mu_0$ 的分布。</div>
+<div class="result">
+读图细节：
 <ul>
-<li><strong>(a) 短波CRE（地表）</strong>：全蓝（负值，全球均值 −99 W/m²）。云<strong>反射</strong>短波，使地表变冷。最强负值（−400到−900）在南半球热带深对流区（ITCZ、海洋大陆）和风暴轴——这些是光学厚度最大的云。</li>
-<li><strong>(b) 长波CRE（顶空，ΔOLR）</strong>：以蓝为主（全球均值 −29 W/m²）。云<strong>温室效应</strong>：冷云顶发射弱，减少OLR。注意符号：这里报告的是 $\Delta\mathrm{OLR}=\mathrm{OLR}_\mathrm{cld}-\mathrm{OLR}_\mathrm{clr}$（负=云减少OLR），与某些文献"向下为正"的净CRE约定<strong>相反</strong>。</li>
-<li><strong>(c) 长波CRE（地表）</strong>：全红（正值，全球均值 +28 W/m²）。云底以接近云底温度向下发射热辐射，<strong>增强</strong>地表向下通量。</li>
-<li><strong>(d) 净顶空CRE</strong>：被短波主导（全球均值 −128 W/m²），与1月北半球冬季云分布一致。</li>
+<li>(a) 最大值 <strong>1094 W m$^{-2}$</strong>，出现在 30.4°S、189°E，靠近 1 月 1 日 00 UTC 的直射点；向晨昏线迅速减小，夜侧无值。49.5% 的格点为白昼。</li>
+<li>(b) 大气吸收的短波最多 <strong>286 W m$^{-2}$</strong>，平均约占白昼柱入射的 20%（按面积与入射加权），高太阳高度、低层湿热的地区最强；夜侧灰色。</li>
+<li>(c) 透过率 $=F_{\mathrm{sfc}}^\downarrow/F_{\mathrm{TOA}}^\downarrow$ 从晨昏线附近的 <strong>0.26</strong> 升到高太阳高度的 <strong>0.85</strong>：$\mu_0$ 小则光程长、吸收与散射强。同一 $\mu_0$ 上的弥散来自各柱水汽差异，<strong>南极高原的干冷空气构成透过率的上包络</strong>。灰色密度表示每个格子的柱数（对数标）。</li>
+<li>(d) 行星反照率相应从晨昏线附近约 0.29 降到高太阳高度的约 0.14；白昼柱平均 0.189（等权）或 0.169（按入射加权），均高于地表反照率 0.15，原因是 Rayleigh 散射。</li>
 </ul>
-<strong>灰底含义：</strong>夜半球（无入射太阳辐射），短波CRE无定义；长波面板(b,c)全天候有定义。
 </div>
 
+<h2>4.4 图 4：全球晴空长波场</h2>
+<img src="../images/lw_global_maps.png" alt="图4：晴空长波场">
+<div class="img-cap">图 4　(a) 射出长波辐射 OLR；(b) 地表下行长波通量。</div>
 <div class="result">
-全球均值与观测基准吻合：SW CRE地表 −99（文献 −75~−100），LW CRE顶空 −29（文献 −25~−30），LW CRE地表 +28（文献 +20~+30），净TOA CRE −128（1月）。最强的SW CRE（−936 W/m²）位于南太平洋暖池（lat −18°, lon 192°）——全球最深对流区。
+OLR 从南极与冬半球的 <strong>138.8 W m$^{-2}$</strong> 到暖热带的 <strong>322.6 W m$^{-2}$</strong>，面积加权平均 <strong>260.5 W m$^{-2}$</strong>；地表下行长波从 <strong>83.1</strong> 到 <strong>451.3 W m$^{-2}$</strong>，随低层温湿变化。与短波图不同，长波场没有昼夜分界线，因为热红外不依赖太阳。
+</div>
+
+<h2>4.5 图 5：云辐射效应（CRE）</h2>
+<div class="original">
+The cloud radiative effect (CRE) is the cloudy-minus-clear difference of the flux, with downward fluxes positive; at the TOA the net CRE is the shortwave effect minus the change in OLR. The shortwave effect is defined only on the sunlit half of the grid (128,355 of the 259,200 columns).
+</div>
+<div class="translation">
+云辐射效应定义为有云通量减晴空通量，向下为正；大气顶的净 CRE 为短波效应减去 OLR 的改变量。短波效应只在白昼的 128355 个柱上有定义。云的光学性质全部来自方案本身：Martin 与 Sun–Rikus 的有效半径、Slingo（液）与 Fu 1996（冰）的短波光学量、Lindner–Li 与 Fu 1998 的长波光学量；云内水含量为格点均值除以云量。
+</div>
+<img src="../images/cloud_cre_global.png" alt="图5：云辐射效应">
+<div class="img-cap">图 5　(a) 地表短波 CRE；(b) 大气顶短波 CRE（夜侧灰色）；(c) 大气顶长波 CRE；(d) 地表长波 CRE。</div>
+<div class="result">
+读图细节：
+<ul>
+<li>(a) 地表短波 CRE 白昼处处为负：云把到达地表的太阳辐射挡掉。白昼柱面积加权平均 <strong>−148.7 W m$^{-2}$</strong>，太平洋深对流区可低于 <strong>−971 W m$^{-2}$</strong>；(b) 大气顶短波 CRE 白昼平均 <strong>−116.8 W m$^{-2}$</strong>（云提高行星反照率）。若把夜侧计为零、对全部柱平均，则分别为 −73.6 与 −57.8 W m$^{-2}$——正文两种口径都给出，避免与"全球平均"混淆。</li>
+<li>(c) 大气顶长波 CRE 为正（云减少 OLR），平均 <strong>+22.9 W m$^{-2}$</strong>，热带太平洋与冬半球风暴轴上可达 <strong>191 W m$^{-2}$</strong>；少数低云处略为负。(d) 地表长波 CRE 平均 <strong>+25.4 W m$^{-2}$</strong>（云的向下发射使地表获得更多长波）。</li>
+<li>净 CRE（大气顶）为 <strong>−35.0 W m$^{-2}$</strong>；有云时 OLR 从晴空平均 260.5 降到 237.6 W m$^{-2}$。</li>
+</ul>
+</div>
+<div class="warn">
+这些是<strong>单日单时次</strong>的瞬时值，未做昼夜与季节平均，不能直接和卫星观测的全球平均 CRE 比大小：短波量的绝对值无论按白昼柱还是按全网格平均，都比日平均大。论文据此只说"符号与空间结构符合预期，且与 Fortran 一致到舍入误差"，没有与卫星 CRE 产品做定量比较。
 </div>
 
 <div class="chapter-nav">
-<a href="ch03_verification.html">← 第三章：验证</a>
-<a href="ch05_performance.html">第五章：性能 →</a>
+<a href="ch03_verification.html">← 上一章：数值验证</a>
+<a href="../index.html">目录</a>
+<a href="ch05_performance.html">下一章：计算性能 →</a>
 </div>
 </div>
-</body></html>
+</body>
+</html>

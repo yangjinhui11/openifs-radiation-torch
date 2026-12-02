@@ -1,103 +1,72 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<head><meta charset="UTF-8"><title>第一章 引言 | 可微分辐射参数化讲义</title>
+<head><meta charset="UTF-8"><title>第一章 引言：为什么要可微分 | openifs-radiation-torch 讲义</title>
 <link rel="stylesheet" href="style.css">
 <script>window.MathJax={tex:{inlineMath:[["$","$"]],displayMath:[["$$","$$"]],processEscapes:true},svg:{fontCache:"global"}};</script>
 <script src="../mathjax/tex-svg.js" id="MathJax-script" async></script>
 </head><body>
 
 <div class="slide">
-<h1>第一章 引言（Introduction）逐段精读</h1>
+<h1>第一章 引言：为什么要可微分，为什么是这套方案</h1>
 
-<h2>1.1 科学问题：云-辐射反馈</h2>
-
+<h2>1.1 问题的来源：通量很重要，导数更难得到</h2>
 <div class="original">
-Cloud–radiation feedback is the dominant source of inter-model spread in equilibrium climate sensitivity, contributing ~0.7 K of the ~3 K uncertainty range across CMIP6 models (Zelinka et al. 2020). Quantifying this feedback requires knowledge of how top-of-atmosphere (TOA) and surface radiative fluxes respond to perturbations in temperature, water vapor, cloud properties, and trace gases at every vertical level—the so-called radiative feedback kernels (Soden et al. 2008).
+Radiative fluxes set the energy budget of the atmosphere, and the response of these fluxes to temperature, humidity and clouds is the largest single source of spread in climate sensitivity among general circulation models. ... Many uses of a radiation scheme need more than fluxes. Sensitivity analysis, parameter estimation and variational data assimilation need the derivatives of the fluxes with respect to the input variables. The Fortran code provides none; an adjoint version has to be written by hand or produced by a source-transformation tool, and it has to be maintained together with the scheme.
 </div>
-
 <div class="translation">
-云–辐射反馈是平衡气候敏感度跨模型差异的主导来源，贡献了CMIP6模型间约3 K不确定性范围中的约0.7 K。量化这一反馈需要知道大气顶（TOA）和地面辐射通量对每一垂直层次上温度、水汽、云属性和痕量气体扰动的响应——即所谓的辐射反馈核。
+辐射通量决定大气的能量收支，而通量对温度、湿度和云的响应是各环流模式气候敏感度差异的最大单一来源。宽带辐射参数化把太阳和热红外光谱分成若干波段并逐波段求解辐射传输方程。但辐射方案的许多用途需要的不只是通量：敏感性分析、参数估计和变分资料同化需要通量对输入变量的导数。Fortran 代码不提供导数；要得到它们，必须手写伴随代码，或用源码变换工具生成，并且要与原方案一起维护。
 </div>
-
 <div class="purpose">
-本段确立论文的大背景：<strong>为什么要关心辐射梯度？</strong>因为气候敏感度预测的可信度取决于它。0.7 K / 3 K ≈ 23%的不确定性来自云-辐射反馈——如果不知道"升温后云和辐射如何变化"，就无法缩小气候预测的范围。而回答这个问题需要的就是<strong>辐射通量对大气状态的逐层偏导数</strong>。
+引言先把"科学问题"（通量对状态的响应决定气候敏感度）和"工程障碍"（没有导数可用）分开。论文解决的是后者：不是改进辐射物理，而是让已有物理的导数变得可得、可验证。
+</div>
+<div class="phys">
+一个具体例子：若想知道地表短波通量 $F$ 对第 $k$ 层湿度 $q_k$ 的敏感度 $\partial F/\partial q_k$，用有限差分需要把 $q_k$ 扰动两次、各算一遍完整方案；对 137 层的温度和湿度全部求一遍就要数百次正向计算。伴随方法一次反向传播就能全部给出，但手写 16 个长波例程的伴随是一项大工程，而且原方案每改一次就要同步改伴随。
 </div>
 
+<h2>1.2 已有的两条路，以及论文的第三条路</h2>
+<div class="original">
+The first replaces the scheme by a neural network emulator trained on its input--output mapping. An emulator is fast, but its derivatives are those of the network, not of the scheme ... The second keeps the compiled Fortran code and calls it from Python through an interface library ... so a gradient computed in Python stops at the call to Fortran unless an adjoint of that call has been written separately. ... We take a third route: the Fortran routines are rewritten as PyTorch tensor operations, with the same arithmetic in the same order.
+</div>
+<div class="translation">
+第一条路是用神经网络代理模型替代方案，速度快，但求到的是网络的导数而非方案的导数，且在训练集里少见的大气状态下最不可靠。第二条路保留编译好的 Fortran 代码，通过接口库从 Python 调用，通量完全精确，但 Python 的自动微分引擎拿不到 Fortran 内部的导数，梯度在调用 Fortran 处中断。论文走第三条路：把 Fortran 例程改写为 PyTorch 张量运算，算术和顺序都保持一致。
+</div>
 <div class="analogy">
-<strong>类比——银行存款与投资策略：</strong>地球的能量收支就像你的银行账户。收入（太阳短波）和支出（长波辐射）的差额决定余额（温度）。当你升职加薪（全球升温）时，你的消费习惯也会改变（水汽增加、云分布变化），这些改变反过来影响你的实际存款——这就是"反馈"。辐射反馈核就是"每个消费类别对收入的敏感度"。
+<strong>三种"翻译"的区别：</strong>代理模型像"凭印象复述"，快但细节会走样；接口调用像"请原译者现场朗读"，内容准确但你无法问他每个词为什么这样用；逐运算重写像"逐字对照翻译并保留原句法"，既保留原文，又能逐词追问。论文要的是第三种。
+</div>
+<div class="phys">
+反向自动微分做一次正向计算时记录每一步算术（$+,-,\times,\div$、指数、多项式），再按链式法则从输出向输入回传。若输出是标量 $F$，每个中间量 $v$ 都得到 $\partial F/\partial v$，于是一次反向传播就给出所有输入的偏导。它与手写伴随在数学上是同一件事，但由框架自动生成，覆盖整条计算链。
 </div>
 
-<h2>1.2 现有方法的不足</h2>
-
+<h2>1.3 与已有重写工作的区别</h2>
 <div class="original">
-In operational weather and climate models such as the ECMWF Integrated Forecasting System (IFS), these fluxes are computed by sophisticated broadband radiation parameterizations that solve the radiative transfer equation across solar and thermal infrared spectral bands.
+Reformulations of model components in differentiable frameworks have been built before: for models of intermediate complexity, whose radiation is a simplified band scheme (Davenport et al., 2026), and for the WRF model together with its fire physics, where a PyTorch rewrite that includes the RRTMG longwave and Dudhia shortwave schemes reproduces a coupled forecast bit for bit on a route that runs on one processor core (Schreck et al., 2026). To our knowledge, this is the first reformulation of the radiation package of an operational NWP model, and the first that takes the derivatives of the fluxes with respect to every input at every level as its subject. Two features distinguish it from these rewrites: the code that agrees with the Fortran routines to round-off is the code that runs on the GPU, and the derivatives through the radiation schemes are compared with finite differences.
 </div>
 <div class="translation">
-在ECMWF集成预报系统（IFS）等业务化天气和气候模式中，这些通量由复杂的宽带辐射参数化计算，后者求解跨越太阳和热红外光谱波段的辐射传输方程。
+已有工作包括面向中等复杂度模式（其辐射是简化波段方案）的 JCM，以及把 WRF 与火物理一起用 PyTorch 重写的工作，后者在单核 CPU 路径上逐位复现了耦合预报。本文声称：据作者所知，这是第一个针对业务数值天气预报模式辐射包的可微分重写，也是第一个以"通量对每个输入、每一层的导数"为研究对象的工作。两个区别是：与 Fortran 一致到舍入误差的代码就是在 GPU 上运行的那份代码；辐射方案的导数与有限差分做了对比。
 </div>
-
-<div class="purpose">
-本段引出"业务级辐射参数化"的概念——它是世界上最先进的辐射计算代码，但不可微分。论文的目标就是让这种<strong>业务级</strong>（而非简化的、教学用的）参数化具备可微分性。
-</div>
-
-<div class="original">
-Two approaches dominate current efforts to make radiation parameterizations more amenable to machine learning. The first replaces the physical scheme entirely with a neural network emulator trained to replicate its input–output mapping. While fast, emulators sacrifice the physical fidelity and interpretability of the original scheme, and their gradients do not correspond to true physical sensitivities. The second retains the Fortran physics but couples it to PyTorch via interop layers such as FTorch. While physically exact, these bridges cannot propagate gradients backward through the ctypes boundary, precluding end-to-end differentiable training.
-</div>
-<div class="translation">
-目前使辐射参数化更适用于机器学习的努力中有两种方法占主导。第一种用训练来复制其输入–输出映射的神经网络模拟器完全替代物理方案。虽然速度快，模拟器牺牲了原始方案的物理保真度和可解释性，且其梯度不对应真正的物理敏感性。第二种保留Fortran物理但通过FTorch等互操作层将其与PyTorch耦合。虽然物理上精确，但这些桥接无法通过ctypes边界反向传播梯度，排除了端到端可微训练的可能性。
-</div>
-
-<div class="purpose">
-本段通过<strong>排除法</strong>引出本文方法。两种现有方法各有致命缺陷：(1) 模拟器的梯度是"学出来的近似"——在训练数据外可能严重失真，而且无法保证物理一致性；(2) 桥接方案虽然物理精确，但ctypes调用是一个"不可微的黑箱"——梯度到了C接口边界就断了。
-</div>
-
-<table>
-<tr><th>方法</th><th>物理精确？</th><th>可微分？</th><th>GPU加速？</th></tr>
-<tr><td>NN模拟器</td><td>❌ 近似</td><td>✅（但梯度是NN的梯度）</td><td>✅</td></tr>
-<tr><td>FTorch桥接</td><td>✅</td><td>❌（梯度无法过ctypes边界）</td><td>部分</td></tr>
-<tr style="background:#eafaf1;font-weight:bold"><td>本文：原生重写</td><td>✅ 逐位一致</td><td>✅ 原生autograd</td><td>✅</td></tr>
-</table>
-
-<h2>1.3 本文方法</h2>
-
-<div class="original">
-A third route, pursued here, is to rewrite the Fortran radiation physics directly as PyTorch tensor operations, preserving the exact arithmetic of the original while gaining automatic differentiation (autograd) natively. This approach has recently been applied to intermediate-complexity atmospheric models reformulated in JAX (Davenport et al. 2026), but has not been applied to a production-grade broadband radiation parameterization—the most computationally expensive single component of any weather or climate model's physics.
-</div>
-<div class="translation">
-本文追求的第三条路线是将Fortran辐射物理直接重写为PyTorch张量操作，在保持原始精确算术的同时原生获得自动微分（autograd）能力。该方法最近被应用于以JAX重构的中等复杂度大气模型（Davenport et al. 2026），但尚未被应用于业务级宽带辐射参数化——任何天气或气候模式物理过程中计算量最大的单一组件。
-</div>
-
-<div class="purpose">
-本段明确论文的<strong>创新点定位</strong>：不是首次做"可微分物理模型"（Davenport等人已做过陆面/中等复杂度模型），而是首次将<strong>业务级宽带辐射参数化</strong>（ECMWF IFS的6波段SW + RRTM-G LW）实现为可微分——这个"首次"的范围限定很重要，因为它界定了技术难度（业务级代码~24000行，远比陆面模式复杂）。
-</div>
-
 <div class="note">
-<strong>关键区分——"业务级"（production-grade）的含义：</strong>不是教学用的简化辐射模型（如只有2-3个波段、10层大气），而是ECMWF业务预报中实际使用的完整方案（6波段SW + 16波段140-g点LW，137层，包含云光学、气溶胶、气体吸收的全部子模块）。"业务级"意味着代码量大、物理过程复杂、且必须与Fortran原始输出逐位一致。
+"逐位一致"这个说法在修改稿中被刻意收窄：Schreck 等人的逐位一致是在未编译的 CPU 路径上取得的，本文不把"bit-exact"当成宣传词，而是给出具体数值（$2\times10^{-8}$、$7\times10^{-13}$ W m$^{-2}$）和比较对象（哪个例程、哪种输入、哪种配置）。
 </div>
 
-<h2>1.4 贡献总结与章节导航</h2>
-
+<h2>1.4 研究对象与 ecRad 的关系（修改稿新增的定位段）</h2>
 <div class="original">
-We present the complete reformulation of the OpenIFS 48r1 radiation parameterization—both the six-band shortwave scheme and the RRTM-G longwave scheme—as a differentiable module. Every stage of the radiative transfer calculation, from the path-integrated absorber amounts through the adding-layer column solver to the final heating-rate computation, is rewritten as a sequence of tensor operations that admit automatic differentiation while preserving the exact physics and arithmetic of the Fortran original. The result is a radiation parameterization that is simultaneously physically faithful (bit-exact with its source), differentiable (yielding true physical gradients), and portable across CPU and GPU architectures.
+Two packages share the radiation calculation of OpenIFS 48r1: ecRad (Hogan and Bozzo, 2016, 2018), the operational default of the IFS since cycle 43r3, and the older package that the model runs with LECSRAD = .FALSE., which is the default of the released OpenIFS and the subject of this paper. They are alternative packages for the same task, not two parts of one calculation, and the results below apply to the latter. The method of the paper ... transfers to ecRad, whose Monte Carlo cloud sampling adds a further question: the derivatives are then conditional on the sampled sub-columns.
 </div>
 <div class="translation">
-我们呈现OpenIFS 48r1辐射参数化的完整重构——包括六波段短波方案和RRTM-G长波方案——作为一个可微分模块。辐射传输计算的每一阶段，从路径积分吸收体量到叠加层柱求解器再到最终加热率计算，都被重写为一系列允许自动微分的张量操作，同时保留Fortran原始版本的精确物理和算术。结果是一个同时具备物理保真度（与源代码逐位精确）、可微分性（给出真正的物理梯度）和跨CPU/GPU架构可移植性的辐射参数化。
+OpenIFS 48r1 里有两套辐射包：自 43r3 起成为业务 IFS 默认的 ecRad，以及 <code>LECSRAD=.FALSE.</code> 时运行的老包——它是 OpenIFS 发布版的默认，也是本文的研究对象。两者是同一任务的替代方案，不是一次计算的两个部分，本文结果适用于后者。论文的方法（逐运算重写、例程级验证协议、对每个导数做有限差分核对）可以照搬到 ecRad；但 ecRad 的 Monte Carlo 云采样（McICA）带来一个新问题：此时的导数是以采样到的子列为条件的。
 </div>
-
 <div class="purpose">
-本段定义论文交付物的<strong>三个核心属性</strong>——"三位一体"：
-<ol>
-<li><strong>Physically faithful</strong>（物理保真）: bit-exact，与Fortran逐位一致</li>
-<li><strong>Differentiable</strong>（可微分）: autograd给出精确物理梯度</li>
-<li><strong>Portable</strong>（可移植）: 同一代码在CPU和GPU上运行</li>
-</ol>
-这三个属性的同时实现是论文的核心技术贡献——此前没有辐射参数化能同时满足这三点。
+这段是修改稿针对"你移植的是不是 ecRad"这一误解加的。它一次性说明：对象是哪套包、两套包是替代而非互补、方法的可迁移性、以及迁移时会遇到的新问题（随机采样的导数）。
+</div>
+<div class="phys">
+McICA 为什么让求导变得微妙？它把云在垂直方向的重叠用随机数采样成若干"子柱"，通量是这些子柱的平均。固定随机种子时，通量是状态的光滑（或分段光滑）函数，导数存在，但它对应的是"这一次抽样"而非严格的系综平均；换一组种子，导数会随之涨落。经典包没有 McICA，云光学是确定性的，因此不存在这个问题。
 </div>
 
 <div class="chapter-nav">
-<a href="ch00_abstract.html" class="disabled">← 摘要</a>
-<a href="ch02_method.html">第二章：辐射传输原理 →</a>
+<a href="ch00_abstract.html">← 上一章：摘要</a>
+<a href="../index.html">目录</a>
+<a href="ch02_method.html">下一章：方法 →</a>
 </div>
 </div>
-
-</body></html>
+</body>
+</html>
